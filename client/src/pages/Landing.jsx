@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Button from '../components/ui/Button';
+import TemplateThumbnail from '../components/templates/TemplateThumbnail';
+import { RESUME_TEMPLATES } from '../constants/templates';
 
 // ─── Animation Variants ──────────────────────────────────────────────────────
 const fadeUp = {
@@ -23,7 +25,7 @@ const stagger = {
 const features = [
   { icon: Sparkles, title: 'AI-Powered Content', desc: 'Generate professional summaries, experience bullets, and cover letters using Google Gemini AI.', color: 'from-blue-500 to-blue-600' },
   { icon: BarChart2, title: 'ATS Optimization', desc: 'Real-time ATS scoring with keyword analysis, missing keywords detection, and improvement suggestions.', color: 'from-purple-500 to-purple-600' },
-  { icon: FileText, title: 'Professional Templates', desc: '5 stunning templates — Modern, Professional, Minimal, Creative, and Corporate.', color: 'from-emerald-500 to-emerald-600' },
+  { icon: FileText, title: 'Professional Templates', desc: '10 stunning, color-customizable templates — Modern, LaTeX, Executive, Tech, Creative, and more.', color: 'from-emerald-500 to-emerald-600' },
   { icon: Download, title: 'Instant PDF Export', desc: 'Download your resume as a perfectly formatted PDF with one click.', color: 'from-amber-500 to-amber-600' },
   { icon: Shield, title: 'Secure & Private', desc: 'JWT authentication, encrypted storage, and full data ownership.', color: 'from-rose-500 to-rose-600' },
   { icon: Clock, title: 'Autosave Every 3s', desc: 'Never lose your work. Auto-saves every 3 seconds as you type.', color: 'from-cyan-500 to-cyan-600' },
@@ -36,13 +38,7 @@ const steps = [
   { step: '04', title: 'Download & Apply', desc: 'Choose a template, download as PDF, and start applying to your dream jobs.' },
 ];
 
-const templates = [
-  { name: 'Modern', color: '#2563EB', desc: 'Clean lines with bold typography' },
-  { name: 'Professional', color: '#7C3AED', desc: 'Traditional layout, modern finish' },
-  { name: 'Minimal', color: '#10B981', desc: 'Simple elegance, maximum impact' },
-  { name: 'Creative', color: '#F59E0B', desc: 'Stand out with unique design' },
-  { name: 'Corporate', color: '#EF4444', desc: 'Executive presence, polished look' },
-];
+const templates = RESUME_TEMPLATES;
 
 const testimonials = [
   { name: 'Sarah Johnson', role: 'Software Engineer at Google', avatar: 'SJ', text: 'I landed my dream job at Google using ResumeAI. The ATS optimization was a game-changer — my score went from 34 to 91!', rating: 5 },
@@ -53,7 +49,7 @@ const testimonials = [
 const pricing = [
   {
     name: 'Free', price: '$0', period: 'Forever', color: 'from-slate-600 to-slate-700',
-    features: ['3 Resumes', '10 AI Generations/month', '5 Templates', 'ATS Checker', 'PDF Export', 'Email Support'],
+    features: ['3 Resumes', '10 AI Generations/month', '10 Templates & Custom Colors', 'ATS Checker', 'PDF Export', 'Email Support'],
     cta: 'Get Started Free', highlight: false
   },
   {
@@ -73,7 +69,7 @@ const faqs = [
   { q: 'How does the ATS score work?', a: 'Our algorithm analyzes your resume for keyword density, formatting, contact information, quantifiable achievements, and more — mirroring how real ATS systems evaluate resumes.' },
   { q: 'Can I download my resume as a PDF?', a: 'Yes! All plans include PDF export. Simply click the Download button in the resume builder to get a perfectly formatted PDF.' },
   { q: 'Which AI model powers the content generation?', a: 'We use Google Gemini 1.5 Flash, one of the fastest and most capable AI models, to generate professional, ATS-optimized resume content.' },
-  { q: 'How many templates are available?', a: "We offer 5 professionally designed templates: Modern, Professional, Minimal, Creative, and Corporate. All are ATS-friendly." },
+  { q: 'How many templates are available?', a: "We offer 10 professionally designed, ATS-friendly templates including LaTeX CS Tech, Modern Sidebar, Executive Split, Tech Developer, Elegant Editorial, Compact ATS Pro, and more — all with custom color palettes." },
   { q: 'Is my data secure?', a: 'Absolutely. We use JWT authentication, encrypted databases, and never share your data with third parties. You own your data completely.' },
 ];
 
@@ -180,7 +176,7 @@ const Landing = () => {
   const [openFAQ, setOpenFAQ] = useState(null);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
+    <div className="app-shell min-h-screen">
       <Navbar />
 
       {/* ── HERO ── */}
@@ -353,33 +349,22 @@ const Landing = () => {
         <motion.div initial="hidden" whileInView="visible" viewport={{ once: true }} variants={stagger}>
           <SectionHeader
             badge="Templates"
-            title="5 Professional Templates"
-            subtitle="ATS-optimized, beautifully designed templates to make your resume stand out."
+            title="10 Professional Templates"
+            subtitle="ATS-optimized, color-customizable templates designed to make your resume stand out."
           />
           <div className="flex flex-wrap justify-center gap-4">
-            {templates.map(({ name, color, desc }) => (
+            {templates.map(({ id, name, color, desc }) => (
               <motion.div
-                key={name}
+                key={id}
                 variants={fadeUp}
                 whileHover={{ y: -8, scale: 1.02 }}
                 className="w-40 md:w-48 group cursor-pointer"
               >
-                <div className="aspect-[3/4] rounded-xl border-2 border-white/10 group-hover:border-white/30 overflow-hidden mb-3 transition-all duration-300 shadow-lg group-hover:shadow-2xl"
-                  style={{ background: `linear-gradient(135deg, ${color}20, ${color}40)` }}>
-                  <div style={{ background: color }} className="h-12 flex items-center px-3">
-                    <div className="space-y-1">
-                      <div className="w-16 h-1.5 bg-white/70 rounded" />
-                      <div className="w-10 h-1 bg-white/40 rounded" />
-                    </div>
-                  </div>
-                  <div className="p-3 space-y-2">
-                    {[...Array(6)].map((_, i) => (
-                      <div key={i} className={`h-1 bg-white/20 rounded`} style={{ width: `${90 - i * 8}%` }} />
-                    ))}
-                  </div>
+                <div className="aspect-[3/4] rounded-xl border-2 border-white/10 group-hover:border-white/30 overflow-hidden mb-3 transition-all duration-300 shadow-lg group-hover:shadow-2xl">
+                  <TemplateThumbnail templateId={id} color={color} />
                 </div>
                 <p className="text-sm font-semibold text-white text-center">{name}</p>
-                <p className="text-xs text-slate-500 text-center mt-0.5">{desc}</p>
+                <p className="text-xs text-slate-500 text-center mt-0.5 line-clamp-2">{desc}</p>
               </motion.div>
             ))}
           </div>

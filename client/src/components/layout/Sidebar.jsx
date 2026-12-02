@@ -57,8 +57,7 @@ const Sidebar = ({ onMobileToggle, mobileOpen }) => {
         animate={{ width: collapsed ? 72 : 260 }}
         transition={{ duration: 0.3, ease: 'easeInOut' }}
         className={`
-          fixed left-0 top-0 h-full z-30 flex flex-col
-          bg-slate-900/95 backdrop-blur-xl border-r border-white/8
+          app-sidebar fixed left-0 top-0 h-full z-30 flex flex-col border-r
           lg:relative lg:translate-x-0
           transition-transform duration-300
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}

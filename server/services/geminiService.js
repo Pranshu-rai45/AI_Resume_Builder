@@ -5,35 +5,71 @@ const MODEL_CANDIDATES = [
   'gemini-2.5-flash',
   'gemini-2.0-flash',
   'gemini-1.5-flash-latest',
-  'gemini-1.5-flash',
-  'gemini-pro'
+  'gemini-1.5-flash'
 ];
+
+const REQUEST_TIMEOUT_MS = 12000;
+let cachedWorkingModel = null;
+const modelInstanceCache = new Map();
+
+const withTimeout = (promise, ms) => {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Gemini request timed out after ${ms}ms`)), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+};
+
+const isNonRetryableAuthError = (err) => {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return msg.includes('api_key_invalid') || msg.includes('api key not valid') || msg.includes('permission_denied');
+};
+
+const getCachedModel = (client, modelName) => {
+  if (!modelInstanceCache.has(modelName)) {
+    modelInstanceCache.set(modelName, client.getGenerativeModel({ model: modelName }));
+  }
+  return modelInstanceCache.get(modelName);
+};
 
 const generateContent = async (prompt, maxTokens = 1024) => {
   let lastError = null;
 
   try {
     const client = getGeminiClient();
+    const orderedModels = cachedWorkingModel
+      ? [cachedWorkingModel, ...MODEL_CANDIDATES.filter((m) => m !== cachedWorkingModel)]
+      : MODEL_CANDIDATES;
 
-    for (const modelName of MODEL_CANDIDATES) {
+    for (const modelName of orderedModels) {
       try {
-        const model = client.getGenerativeModel({ model: modelName });
-        const result = await model.generateContent({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            maxOutputTokens: maxTokens,
-            temperature: 0.7,
-            topP: 0.9
-          }
-        });
+        const model = getCachedModel(client, modelName);
+        const result = await withTimeout(
+          model.generateContent({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              maxOutputTokens: maxTokens,
+              temperature: 0.7,
+              topP: 0.9
+            }
+          }),
+          REQUEST_TIMEOUT_MS
+        );
 
         if (result && result.response) {
           const text = result.response.text();
-          if (text && text.trim()) return text;
+          if (text && text.trim()) {
+            cachedWorkingModel = modelName;
+            return text;
+          }
         }
       } catch (err) {
         lastError = err;
+        if (cachedWorkingModel === modelName) cachedWorkingModel = null;
         console.warn(`[Gemini API Warning] Model '${modelName}' call failed: ${err.message || err}`);
+        if (isNonRetryableAuthError(err)) break;
       }
     }
   } catch (err) {

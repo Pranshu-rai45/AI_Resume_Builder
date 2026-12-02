@@ -1,12 +1,12 @@
 const geminiService = require('../services/geminiService');
-const Analytics = require('../models/Analytics');
 const User = require('../models/User');
+const { trackEvent } = require('../utils/analyticsTracker');
 
-const trackAIUsage = async (userId, action) => {
-  try {
-    await User.findByIdAndUpdate(userId, { $inc: { aiUsageCount: 1 } });
-    await Analytics.create({ user: userId, event: 'ai_used', metadata: { action } });
-  } catch (e) { /* non-critical */ }
+const trackAIUsage = (userId, action) => {
+  setImmediate(() => {
+    User.updateOne({ _id: userId }, { $inc: { aiUsageCount: 1 } }).catch(() => {});
+    trackEvent(userId, 'ai_used', { action });
+  });
 };
 
 const checkAILimit = async (req, res, next) => {

@@ -23,6 +23,9 @@ const atsRoutes = require('./routes/ats');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
 // Connect to Database
 connectDB();
 
@@ -39,8 +42,8 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
-// Compression
-app.use(compression());
+// Compression (skip tiny payloads)
+app.use(compression({ threshold: 1024 }));
 
 // Body parsing
 app.use(express.json({ limit: '10mb' }));

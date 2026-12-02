@@ -10,7 +10,7 @@ const DashboardLayout = ({ children, title, subtitle, actions }) => {
   const { user } = useAuth();
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-950">
+    <div className="app-shell flex h-screen overflow-hidden">
       <Sidebar
         mobileOpen={mobileOpen}
         onMobileToggle={() => setMobileOpen(v => !v)}
@@ -19,7 +19,7 @@ const DashboardLayout = ({ children, title, subtitle, actions }) => {
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Top bar */}
-        <header className="flex-shrink-0 h-16 border-b border-white/8 bg-slate-900/80 backdrop-blur-xl px-4 lg:px-6 flex items-center justify-between gap-4">
+        <header className="app-header flex-shrink-0 h-16 border-b px-4 lg:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}

@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const User = require('../models/User');
-const Analytics = require('../models/Analytics');
+const { trackEvent } = require('../utils/analyticsTracker');
 const { sendTokenResponse, generateResetToken } = require('../utils/generateToken');
 const { sendPasswordResetEmail, sendWelcomeEmail } = require('../services/emailService');
 
@@ -25,10 +25,8 @@ const register = async (req, res, next) => {
 
     const user = await User.create({ name, email, password });
 
-    // Track analytics
-    await Analytics.create({ user: user._id, event: 'register', metadata: { email } });
-
-    // Send welcome email (non-blocking)
+    // Track analytics & send welcome email non-blockingly
+    trackEvent(user._id, 'register', { email });
     sendWelcomeEmail(email, name).catch(err => console.error('Welcome email failed:', err));
 
     sendTokenResponse(user, 201, res);
@@ -62,10 +60,8 @@ const login = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
 
-    user.lastLogin = new Date();
-    await user.save({ validateBeforeSave: false });
-
-    await Analytics.create({ user: user._id, event: 'login' });
+    User.updateOne({ _id: user._id }, { $set: { lastLogin: new Date() } }).catch(() => {});
+    trackEvent(user._id, 'login');
 
     sendTokenResponse(user, 200, res);
   } catch (error) {

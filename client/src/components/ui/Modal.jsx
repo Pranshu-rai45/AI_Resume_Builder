@@ -39,8 +39,8 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md', className = '' }
             exit={{ opacity: 0, scale: 0.92, y: 20 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
             className={`
-              relative w-full ${sizes[size]} bg-slate-900 border border-white/10
-              rounded-2xl shadow-2xl shadow-black/50 ${className}
+              app-modal relative w-full ${sizes[size]} border
+              rounded-2xl ${className}
             `}
           >
             {/* Header */}

@@ -115,4 +115,8 @@ userSchema.methods.toJSON = function() {
   return obj;
 };
 
+// Indexes for admin dashboard and analytics queries
+userSchema.index({ createdAt: -1 });
+userSchema.index({ plan: 1, role: 1 });
+
 module.exports = mongoose.model('User', userSchema);

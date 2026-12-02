@@ -18,7 +18,7 @@ const templateSchema = new mongoose.Schema({
   },
   category: {
     type: String,
-    enum: ['modern', 'professional', 'minimal', 'creative', 'corporate'],
+    enum: ['modern', 'professional', 'minimal', 'creative', 'corporate', 'latex', 'executive', 'tech', 'elegant', 'compact'],
     required: true
   },
   thumbnail: {

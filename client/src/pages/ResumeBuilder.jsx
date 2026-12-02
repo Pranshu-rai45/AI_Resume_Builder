@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ChevronLeft, ChevronRight, Save, Download, Eye, EyeOff,
-  Sparkles, CheckCircle2, AlertCircle, Loader2
+  Sparkles, CheckCircle2, AlertCircle, Loader2, Palette
 } from 'lucide-react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import Button from '../components/ui/Button';
@@ -27,6 +27,8 @@ import Interests from '../components/builder/Interests';
 import SocialLinks from '../components/builder/SocialLinks';
 import LivePreview from '../components/builder/LivePreview';
 import StepIndicator from '../components/builder/StepIndicator';
+import DesignCustomizer from '../components/builder/DesignCustomizer';
+import { RESUME_TEMPLATES } from '../constants/templates';
 
 const STEPS = [
   { id: 'personal', label: 'Personal Details', component: PersonalDetails },
@@ -47,9 +49,12 @@ const ResumeBuilder = () => {
   const { loadResume, resumeData, saving, isDirty, saveNow, currentResume } = useResume();
   const [currentStep, setCurrentStep] = useState(0);
   const [showPreview, setShowPreview] = useState(false);
+  const [showDesignPanel, setShowDesignPanel] = useState(false);
   const [loading, setLoading] = useState(!!id);
   const [exporting, setExporting] = useState(false);
   const previewRef = useRef(null);
+
+  const activeTemplateName = RESUME_TEMPLATES.find(t => t.id === resumeData.template)?.name || 'LaTeX CS Tech';
 
   useEffect(() => {
     if (id) {
@@ -187,16 +192,31 @@ const ResumeBuilder = () => {
 
         {/* Live Preview Panel */}
         <div className={`${showPreview ? 'flex' : 'hidden lg:flex'} w-full lg:w-[45%] xl:w-[42%] flex-shrink-0 border-l border-white/8 flex-col`}>
-          <div className="flex items-center justify-between px-4 py-3 border-b border-white/8 flex-shrink-0">
-            <span className="text-sm font-medium text-slate-300 flex items-center gap-1.5">
-              <Eye size={14} className="text-blue-400" />
-              Live Preview
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => setShowPreview(false)} className="lg:hidden">
-              <ChevronRight size={14} /> Back
-            </Button>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-white/8 flex-shrink-0 gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Eye size={14} className="text-blue-400 flex-shrink-0" />
+              <span className="text-sm font-medium text-slate-300 truncate">Live Preview</span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-white/6 border border-white/10 text-slate-300">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: resumeData.colorScheme || '#2563EB' }} />
+                {activeTemplateName}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <Button
+                variant={showDesignPanel ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => setShowDesignPanel(v => !v)}
+              >
+                <Palette size={13} />
+                <span>Style</span>
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setShowPreview(false)} className="lg:hidden">
+                <ChevronRight size={14} /> Back
+              </Button>
+            </div>
           </div>
-          <div className="flex-1 overflow-auto bg-slate-800/30 p-4">
+          {showDesignPanel && <DesignCustomizer />}
+          <div className="flex-1 overflow-auto app-preview-well p-4">
             <div className="origin-top scale-75 md:scale-90 lg:scale-75 xl:scale-90 transition-transform">
               <div ref={previewRef}>
                 <LivePreview resumeData={resumeData} />

@@ -39,7 +39,7 @@ const Navbar = () => {
       transition={{ duration: 0.6, ease: 'easeOut' }}
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         scrolled
-          ? 'bg-slate-900/95 backdrop-blur-xl border-b border-white/8 shadow-2xl shadow-black/20'
+          ? 'app-header border-b shadow-lg shadow-black/10'
           : 'bg-transparent'
       }`}
     >
@@ -86,12 +86,15 @@ const Navbar = () => {
           </div>
 
           {/* Mobile menu button */}
-          <button
-            onClick={() => setMobileOpen(v => !v)}
-            className="md:hidden p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/8 transition-all"
-          >
-            {mobileOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
+          <div className="md:hidden flex items-center gap-2">
+            <ThemeToggle />
+            <button
+              onClick={() => setMobileOpen(v => !v)}
+              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/8 transition-all"
+            >
+              {mobileOpen ? <X size={22} /> : <Menu size={22} />}
+            </button>
+          </div>
         </div>
       </div>
 

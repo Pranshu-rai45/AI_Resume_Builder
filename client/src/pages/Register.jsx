@@ -45,7 +45,7 @@ const Register = () => {
   const benefits = [
     '3 free resumes to get started',
     '10 AI generations per month',
-    'All 5 professional templates',
+    'All 10 professional templates',
     'ATS score checker',
     'PDF export included',
   ];

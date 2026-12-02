@@ -1,13 +1,16 @@
 const { v4: uuidv4 } = require('uuid');
 const Resume = require('../models/Resume');
-const Analytics = require('../models/Analytics');
+const { trackEvent } = require('../utils/analyticsTracker');
 
 // @desc    Get all resumes for user
 // @route   GET /api/resumes
 // @access  Private
 const getResumes = async (req, res, next) => {
   try {
-    const { search, sort = '-updatedAt', page = 1, limit = 20 } = req.query;
+    const { search, sort = '-updatedAt' } = req.query;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+
     const query = { user: req.user._id };
     if (search) {
       query.$or = [
@@ -16,18 +19,20 @@ const getResumes = async (req, res, next) => {
       ];
     }
 
-    const resumes = await Resume.find(query)
-      .sort(sort)
-      .skip((page - 1) * limit)
-      .limit(parseInt(limit))
-      .select('-__v');
-
-    const total = await Resume.countDocuments(query);
+    const [resumes, total] = await Promise.all([
+      Resume.find(query)
+        .sort(sort)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('-__v')
+        .lean(),
+      Resume.countDocuments(query)
+    ]);
 
     res.json({
       success: true,
       data: resumes,
-      pagination: { page: parseInt(page), limit: parseInt(limit), total, pages: Math.ceil(total / limit) }
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) }
     });
   } catch (error) {
     next(error);
@@ -39,7 +44,9 @@ const getResumes = async (req, res, next) => {
 // @access  Private
 const getResume = async (req, res, next) => {
   try {
-    const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
+    const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id })
+      .select('-__v')
+      .lean();
     if (!resume) {
       return res.status(404).json({ success: false, message: 'Resume not found.' });
     }
@@ -54,7 +61,9 @@ const getResume = async (req, res, next) => {
 // @access  Public
 const getSharedResume = async (req, res, next) => {
   try {
-    const resume = await Resume.findOne({ shareToken: req.params.token, isPublic: true });
+    const resume = await Resume.findOne({ shareToken: req.params.token, isPublic: true })
+      .select('-__v')
+      .lean();
     if (!resume) {
       return res.status(404).json({ success: false, message: 'Resume not found or not public.' });
     }
@@ -69,7 +78,7 @@ const getSharedResume = async (req, res, next) => {
 // @access  Private
 const createResume = async (req, res, next) => {
   try {
-    const { title, template } = req.body;
+    const { title, template, colorScheme, fontFamily } = req.body;
 
     // Check free plan limit
     if (req.user.plan === 'free') {
@@ -82,13 +91,16 @@ const createResume = async (req, res, next) => {
       }
     }
 
-    const resume = await Resume.create({
+    const resumeData = {
       user: req.user._id,
       title: title || 'My Resume',
       template: template || 'modern'
-    });
+    };
+    if (colorScheme) resumeData.colorScheme = colorScheme;
+    if (fontFamily) resumeData.fontFamily = fontFamily;
 
-    await Analytics.create({ user: req.user._id, event: 'resume_created', metadata: { resumeId: resume._id, title } });
+    const resume = await Resume.create(resumeData);
+    trackEvent(req.user._id, 'resume_created', { resumeId: resume._id, title });
 
     res.status(201).json({ success: true, data: resume });
   } catch (error) {
@@ -101,11 +113,6 @@ const createResume = async (req, res, next) => {
 // @access  Private
 const updateResume = async (req, res, next) => {
   try {
-    const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
-    if (!resume) {
-      return res.status(404).json({ success: false, message: 'Resume not found.' });
-    }
-
     const allowedFields = [
       'title', 'template', 'colorScheme', 'fontFamily', 'personalDetails',
       'education', 'experience', 'projects', 'skills', 'achievements',
@@ -113,16 +120,26 @@ const updateResume = async (req, res, next) => {
       'sectionOrder', 'isDraft', 'isPublic'
     ];
 
-    allowedFields.forEach(field => {
+    const updates = { lastModified: new Date() };
+    allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
-        resume[field] = req.body[field];
+        updates[field] = req.body[field];
       }
     });
 
-    resume.lastModified = new Date();
-    await resume.save();
+    const resume = await Resume.findOneAndUpdate(
+      { _id: req.params.id, user: req.user._id },
+      { $set: updates },
+      { new: true, runValidators: true }
+    )
+      .select('-__v')
+      .lean();
 
-    await Analytics.create({ user: req.user._id, event: 'resume_updated', metadata: { resumeId: resume._id } });
+    if (!resume) {
+      return res.status(404).json({ success: false, message: 'Resume not found.' });
+    }
+
+    trackEvent(req.user._id, 'resume_updated', { resumeId: resume._id });
 
     res.json({ success: true, data: resume });
   } catch (error) {
@@ -135,12 +152,12 @@ const updateResume = async (req, res, next) => {
 // @access  Private
 const deleteResume = async (req, res, next) => {
   try {
-    const resume = await Resume.findOneAndDelete({ _id: req.params.id, user: req.user._id });
+    const resume = await Resume.findOneAndDelete({ _id: req.params.id, user: req.user._id }).select('_id').lean();
     if (!resume) {
       return res.status(404).json({ success: false, message: 'Resume not found.' });
     }
 
-    await Analytics.create({ user: req.user._id, event: 'resume_deleted', metadata: { resumeId: req.params.id } });
+    trackEvent(req.user._id, 'resume_deleted', { resumeId: req.params.id });
 
     res.json({ success: true, message: 'Resume deleted successfully.' });
   } catch (error) {
@@ -153,13 +170,14 @@ const deleteResume = async (req, res, next) => {
 // @access  Private
 const duplicateResume = async (req, res, next) => {
   try {
-    const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
+    const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id }).lean();
     if (!resume) {
       return res.status(404).json({ success: false, message: 'Resume not found.' });
     }
 
-    const duplicateData = resume.toObject();
+    const duplicateData = { ...resume };
     delete duplicateData._id;
+    delete duplicateData.__v;
     delete duplicateData.createdAt;
     delete duplicateData.updatedAt;
     delete duplicateData.shareToken;
@@ -192,8 +210,7 @@ const shareResume = async (req, res, next) => {
     await resume.save();
 
     const shareUrl = `${process.env.CLIENT_URL}/resume/share/${resume.shareToken}`;
-
-    await Analytics.create({ user: req.user._id, event: 'resume_shared', metadata: { resumeId: resume._id } });
+    trackEvent(req.user._id, 'resume_shared', { resumeId: resume._id });
 
     res.json({ success: true, shareUrl, shareToken: resume.shareToken });
   } catch (error) {
@@ -206,12 +223,12 @@ const shareResume = async (req, res, next) => {
 // @access  Private
 const trackDownload = async (req, res, next) => {
   try {
-    await Resume.findOneAndUpdate(
+    await Resume.updateOne(
       { _id: req.params.id, user: req.user._id },
       { $inc: { downloadCount: 1 } }
     );
 
-    await Analytics.create({ user: req.user._id, event: 'resume_downloaded', metadata: { resumeId: req.params.id } });
+    trackEvent(req.user._id, 'resume_downloaded', { resumeId: req.params.id });
 
     res.json({ success: true, message: 'Download tracked.' });
   } catch (error) {
@@ -224,26 +241,32 @@ const trackDownload = async (req, res, next) => {
 // @access  Private
 const getStats = async (req, res, next) => {
   try {
-    const [totalResumes, downloads, lastResume] = await Promise.all([
-      Resume.countDocuments({ user: req.user._id }),
+    const [summaryAgg, lastResume] = await Promise.all([
       Resume.aggregate([
         { $match: { user: req.user._id } },
-        { $group: { _id: null, total: { $sum: '$downloadCount' } } }
+        {
+          $group: {
+            _id: null,
+            totalResumes: { $sum: 1 },
+            totalDownloads: { $sum: '$downloadCount' },
+            avgAtsScore: { $avg: '$atsScore' }
+          }
+        }
       ]),
-      Resume.findOne({ user: req.user._id }).sort('-updatedAt').select('title updatedAt atsScore')
+      Resume.findOne({ user: req.user._id })
+        .sort('-updatedAt')
+        .select('title updatedAt atsScore')
+        .lean()
     ]);
 
-    const avgATS = await Resume.aggregate([
-      { $match: { user: req.user._id } },
-      { $group: { _id: null, avg: { $avg: '$atsScore' } } }
-    ]);
+    const stats = summaryAgg[0] || {};
 
     res.json({
       success: true,
       data: {
-        totalResumes,
-        totalDownloads: downloads[0]?.total || 0,
-        avgAtsScore: Math.round(avgATS[0]?.avg || 0),
+        totalResumes: stats.totalResumes || 0,
+        totalDownloads: stats.totalDownloads || 0,
+        avgAtsScore: Math.round(stats.avgAtsScore || 0),
         lastUpdated: lastResume?.updatedAt || null,
         lastResumeTitle: lastResume?.title || null
       }

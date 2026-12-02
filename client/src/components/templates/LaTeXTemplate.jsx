@@ -1,18 +1,22 @@
-import { Mail, Phone, MapPin, Globe } from 'lucide-react';
+import { Mail, Phone, Globe } from 'lucide-react';
 import { Linkedin, Github } from '../ui/BrandIcons';
+import { normalizeHex } from '../../constants/templates';
 
 const LaTeXTemplate = ({ resumeData = {} }) => {
   const pd = resumeData.personalDetails || {};
   const fontFamily = resumeData.fontFamily || "'Times New Roman', Times, Georgia, serif";
+  const accentColor = normalizeHex(resumeData.colorScheme, '#0F172A');
 
   const SectionHeader = ({ title }) => (
     <div className="mt-3 mb-1.5">
-      <h2 className="text-sm font-bold text-black uppercase tracking-wide">
+      <h2 className="text-sm font-bold uppercase tracking-wide" style={{ color: accentColor }}>
         {title}
       </h2>
-      <div className="w-full border-b border-black mt-0.5" />
+      <div className="w-full border-b mt-0.5" style={{ borderColor: accentColor }} />
     </div>
   );
+
+  const fullName = [pd.firstName, pd.lastName].filter(Boolean).join(' ') || 'Your Name';
 
   return (
     <div
@@ -21,9 +25,12 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
     >
       {/* 1. HEADER */}
       <div className="text-center mb-3">
-        <h1 className="text-3xl font-bold uppercase tracking-wider text-black mb-1">
-          {pd.firstName || 'PRANSHU'} {pd.lastName || 'RAI'}
+        <h1 className="text-3xl font-bold uppercase tracking-wider mb-1" style={{ color: accentColor }}>
+          {fullName}
         </h1>
+        {pd.jobTitle && (
+          <p className="text-xs text-gray-700 font-semibold mb-1">{pd.jobTitle}</p>
+        )}
         {(pd.city || pd.location || pd.country) && (
           <p className="text-xs text-gray-800 mb-1 font-medium">
             {[pd.city, pd.location, pd.country].filter(Boolean).join(', ')}
@@ -69,7 +76,7 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
         </div>
       </div>
 
-      {/* 2. SUMMARY (IF PRESENT) */}
+      {/* 2. SUMMARY */}
       {pd.summary && (
         <div>
           <SectionHeader title="Professional Summary" />
@@ -91,7 +98,7 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
                 <div className="flex justify-between items-baseline italic text-gray-800 text-xs">
                   <span>
                     {edu.degree} {edu.fieldOfStudy ? `in ${edu.fieldOfStudy}` : ''}
-                    {edu.gpa ? ` ( CGPA : ${edu.gpa} )` : ''}
+                    {edu.gpa ? ` ( GPA : ${edu.gpa} )` : ''}
                   </span>
                   <span>{edu.location || pd.city || ''}</span>
                 </div>
@@ -101,7 +108,7 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
         </div>
       )}
 
-      {/* 4. RELEVANT COURSEWORK (IF PRESENT) */}
+      {/* 4. RELEVANT COURSEWORK */}
       {(resumeData.coursework || []).length > 0 && (
         <div>
           <SectionHeader title="Relevant Coursework" />
@@ -135,7 +142,7 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
         </div>
       )}
 
-      {/* 6. EXPERIENCE (IF PRESENT) */}
+      {/* 6. EXPERIENCE */}
       {(resumeData.experience || []).length > 0 && (
         <div>
           <SectionHeader title="Experience" />
@@ -196,10 +203,10 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
         </div>
       )}
 
-      {/* 8. ACHIEVEMENTS & ACTIVITIES */}
+      {/* 8. ACHIEVEMENTS & CERTIFICATIONS */}
       {((resumeData.achievements || []).length > 0 || (resumeData.certifications || []).length > 0) && (
         <div>
-          <SectionHeader title="Achievement Activities" />
+          <SectionHeader title="Achievements & Certifications" />
           <ul className="list-disc list-inside space-y-1 text-gray-900 text-xs pl-1">
             {(resumeData.achievements || []).map(ach => (
               <li key={ach.id || ach.title} className="leading-normal">
@@ -209,10 +216,31 @@ const LaTeXTemplate = ({ resumeData = {} }) => {
             ))}
             {(resumeData.certifications || []).map(cert => (
               <li key={cert.id || cert.name} className="leading-normal">
-                <span className="font-semibold">{cert.name}</span> — {cert.issuer} ({cert.issueDate})
+                <span className="font-semibold">{cert.name}</span> — {cert.issuer}{cert.issueDate ? ` (${cert.issueDate})` : ''}
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* 9. LANGUAGES & INTERESTS */}
+      {((resumeData.languages || []).length > 0 || (resumeData.interests || []).length > 0) && (
+        <div>
+          <SectionHeader title="Additional Information" />
+          <div className="space-y-1 text-xs text-gray-900">
+            {(resumeData.languages || []).length > 0 && (
+              <div>
+                <span className="font-bold">Languages: </span>
+                {resumeData.languages.map(l => `${l.language} (${l.proficiency})`).join(', ')}
+              </div>
+            )}
+            {(resumeData.interests || []).length > 0 && (
+              <div>
+                <span className="font-bold">Interests: </span>
+                {resumeData.interests.map(i => typeof i === 'string' ? i : i.name).join(', ')}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

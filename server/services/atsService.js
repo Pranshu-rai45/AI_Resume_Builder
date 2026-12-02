@@ -7,7 +7,41 @@ const ATS_KEYWORDS = {
   soft_skills: ['communication', 'leadership', 'teamwork', 'problem-solving', 'collaboration', 'analytical', 'strategic', 'innovative']
 };
 
-const calculateATSScore = (resumeData) => {
+const extractResumeText = (resumeData = {}) => {
+  const parts = [];
+  const pd = resumeData.personalDetails || {};
+  parts.push(pd.firstName, pd.lastName, pd.jobTitle, pd.summary, pd.objective, pd.location, pd.city);
+
+  (resumeData.experience || []).forEach(exp => {
+    parts.push(exp.position, exp.company, exp.location, exp.description, ...(exp.achievements || []));
+  });
+  (resumeData.education || []).forEach(edu => {
+    parts.push(edu.institution, edu.degree, edu.fieldOfStudy, edu.description);
+  });
+  (resumeData.skills || []).forEach(cat => {
+    parts.push(cat.category, ...(Array.isArray(cat.skills) ? cat.skills : []));
+  });
+  (resumeData.projects || []).forEach(proj => {
+    parts.push(proj.name, proj.description, ...(proj.technologies || []), ...(proj.highlights || []));
+  });
+  (resumeData.achievements || []).forEach(ach => {
+    if (typeof ach === 'string') parts.push(ach);
+    else parts.push(ach.title, ach.description, ach.issuer);
+  });
+  (resumeData.certifications || []).forEach(cert => {
+    parts.push(cert.name, cert.issuer);
+  });
+  (resumeData.languages || []).forEach(lang => {
+    parts.push(lang.language, lang.proficiency);
+  });
+  (resumeData.interests || []).forEach(i => {
+    parts.push(typeof i === 'string' ? i : i?.name);
+  });
+
+  return parts.filter(Boolean).join(' ').toLowerCase();
+};
+
+const calculateATSScore = (resumeData = {}) => {
   let score = 0;
   const issues = [];
   const strengths = [];
@@ -15,7 +49,7 @@ const calculateATSScore = (resumeData) => {
   const foundKeywords = [];
   const missingKeywords = [];
 
-  const resumeText = JSON.stringify(resumeData).toLowerCase();
+  const resumeText = extractResumeText(resumeData);
 
   // 1. Contact Information (15 points)
   const personal = resumeData.personalDetails || {};
@@ -42,7 +76,7 @@ const calculateATSScore = (resumeData) => {
   if (experience.length > 0) {
     score += 10;
     strengths.push('Work experience section present');
-    
+
     let descScore = 0;
     experience.forEach(exp => {
       if (exp.description && exp.description.length > 100) descScore += 5;
@@ -50,7 +84,6 @@ const calculateATSScore = (resumeData) => {
     });
     score += Math.min(descScore, 15);
 
-    // Check for action verbs
     const actionVerbsFound = ATS_KEYWORDS.action_verbs.filter(verb => resumeText.includes(verb));
     if (actionVerbsFound.length >= 5) {
       score += 5;
@@ -78,10 +111,10 @@ const calculateATSScore = (resumeData) => {
   if (skills.length > 0) {
     score += 10;
     strengths.push('Skills section present');
-    
+
     const techKeywordsFound = ATS_KEYWORDS.technical.filter(kw => resumeText.includes(kw));
     foundKeywords.push(...techKeywordsFound);
-    
+
     if (techKeywordsFound.length >= 5) {
       score += 5;
       strengths.push('Good technical skills coverage');
@@ -122,7 +155,7 @@ const calculateATSScore = (resumeData) => {
   }
 
   // 9. Length check
-  const totalWords = resumeText.split(/\s+/).length;
+  const totalWords = resumeText ? resumeText.split(/\s+/).filter(Boolean).length : 0;
   if (totalWords < 200) {
     issues.push('Resume appears too short');
     suggestions.push('Expand your resume content for better ATS performance');
