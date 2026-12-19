@@ -14,12 +14,18 @@ const Button = forwardRef(({
   };
 
   const variants = {
-    primary: 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white shadow-lg shadow-blue-500/25 hover:shadow-indigo-500/40 hover:-translate-y-0.5 active:translate-y-0',
-    secondary: 'bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/20',
-    ghost: 'text-slate-300 hover:text-white hover:bg-white/8',
-    danger: 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-lg shadow-red-500/20 hover:-translate-y-0.5',
-    outline: 'border border-blue-500/50 text-blue-500 hover:bg-blue-500/10 hover:border-blue-400',
-    success: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-500/20 hover:-translate-y-0.5',
+    primary:
+      'bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-[var(--color-on-primary)] shadow-[var(--shadow-button)] hover:shadow-[var(--shadow-hover)] hover:-translate-y-0.5 active:translate-y-0 focus-visible:ring-2 focus-visible:ring-[var(--color-secondary)]',
+    secondary:
+      'bg-transparent border-[1.5px] border-[var(--color-secondary)] text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] hover:bg-[var(--color-secondary-tint)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]',
+    ghost:
+      'bg-transparent text-[var(--color-body)] hover:text-[var(--color-primary)] dark:hover:text-[var(--color-secondary-soft)] hover:bg-[var(--color-primary-soft)] focus-visible:ring-2 focus-visible:ring-[var(--color-secondary)]',
+    danger:
+      'bg-[#B91C1C] hover:bg-[#991B1B] text-white shadow-sm hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-red-400',
+    outline:
+      'bg-transparent border border-[var(--color-primary)] text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] dark:border-[var(--color-secondary)] hover:bg-[var(--color-primary-soft)] focus-visible:ring-2 focus-visible:ring-[var(--color-secondary)]',
+    success:
+      'bg-[#1F4B3C] hover:bg-[#173A2E] text-white shadow-sm hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[var(--color-secondary)]',
   };
 
   return (
@@ -31,7 +37,8 @@ const Button = forwardRef(({
       whileTap={{ scale: disabled || loading ? 1 : 0.97 }}
       className={`
         inline-flex items-center justify-center gap-2 font-semibold rounded-xl
-        transition-all duration-200 cursor-pointer select-none
+        transition-all duration-200 cursor-pointer select-none outline-none
+        focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-background)]
         disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none
         ${sizes[size]} ${variants[variant]} ${className}
       `}

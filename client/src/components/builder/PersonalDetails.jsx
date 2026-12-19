@@ -3,7 +3,6 @@ import { Sparkles, Loader2 } from 'lucide-react';
 import { useResume } from '../../context/ResumeContext';
 import { aiService } from '../../services/aiService';
 import Input from '../ui/Input';
-import Button from '../ui/Button';
 import toast from 'react-hot-toast';
 
 const AIButton = ({ onClick, loading, label = 'Generate with AI' }) => (
@@ -11,15 +10,15 @@ const AIButton = ({ onClick, loading, label = 'Generate with AI' }) => (
     type="button"
     onClick={onClick}
     disabled={loading}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-400 hover:text-purple-300 hover:bg-purple-500/30 transition-all text-xs font-medium disabled:opacity-50"
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white shadow-[var(--shadow-button)] transition-all text-xs font-medium disabled:opacity-50 cursor-pointer"
   >
-    {loading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+    {loading ? <Loader2 size={12} className="animate-spin text-white" /> : <Sparkles size={12} className="text-[var(--color-secondary-soft)]" />}
     {label}
   </button>
 );
 
 const PersonalDetails = () => {
-  const { resumeData, updateSection, updatePersonalDetails } = useResume();
+  const { resumeData, updatePersonalDetails } = useResume();
   const pd = resumeData.personalDetails;
   const [generatingSummary, setGeneratingSummary] = useState(false);
 
@@ -46,11 +45,11 @@ const PersonalDetails = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-white mb-1">Personal Details</h2>
-        <p className="text-sm text-slate-400">Your basic contact and professional information</p>
+        <h2 className="text-lg font-bold text-[var(--color-heading)] mb-1">Personal Details</h2>
+        <p className="text-sm text-[var(--color-body)]">Your basic contact and professional information</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="glass rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input label="First Name" placeholder="John" value={pd.firstName || ''} onChange={e => handleChange('firstName', e.target.value)} required />
         <Input label="Last Name" placeholder="Doe" value={pd.lastName || ''} onChange={e => handleChange('lastName', e.target.value)} required />
         <Input label="Email" type="email" placeholder="john@example.com" value={pd.email || ''} onChange={e => handleChange('email', e.target.value)} />
@@ -63,9 +62,9 @@ const PersonalDetails = () => {
       </div>
 
       {/* Professional Summary */}
-      <div className="space-y-2">
+      <div className="glass rounded-2xl p-5 space-y-2.5">
         <div className="flex items-center justify-between">
-          <label className="text-sm font-medium text-slate-300">Professional Summary</label>
+          <label className="text-sm font-medium text-[var(--color-heading)]">Professional Summary</label>
           <AIButton onClick={generateSummary} loading={generatingSummary} />
         </div>
         <textarea

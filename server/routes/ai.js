@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
+const { checkMaintenanceMode } = require('../middleware/maintenance');
 const rateLimiter = require('../middleware/rateLimiter');
 const {
   checkAILimit, generateSummary, generateExperience, generateProject,
@@ -8,9 +9,9 @@ const {
   generateLinkedIn, improveGrammar, rewriteContent, getATSSuggestions, getUsage
 } = require('../controllers/aiController');
 
-const aiMiddleware = [protect, rateLimiter.ai, checkAILimit];
+const aiMiddleware = [protect, checkMaintenanceMode, rateLimiter.ai, checkAILimit];
 
-router.get('/usage', protect, getUsage);
+router.get('/usage', protect, checkMaintenanceMode, getUsage);
 router.post('/summary', aiMiddleware, generateSummary);
 router.post('/experience', aiMiddleware, generateExperience);
 router.post('/project', aiMiddleware, generateProject);

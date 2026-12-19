@@ -3,7 +3,7 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const { protect } = require('../middleware/auth');
-const { getProfile, updateProfile, uploadAvatar, deleteAvatar, deleteAccount } = require('../controllers/userController');
+const { getProfile, updateProfile, uploadAvatar, deleteAvatar, deleteAccount, recordHeartbeat } = require('../controllers/userController');
 
 // Multer config
 const storage = multer.diskStorage({
@@ -32,6 +32,7 @@ router.get('/profile', protect, getProfile);
 router.put('/profile', protect, updateProfile);
 router.post('/avatar', protect, upload.single('avatar'), uploadAvatar);
 router.delete('/avatar', protect, deleteAvatar);
+router.post('/heartbeat', protect, recordHeartbeat);
 router.delete('/account', protect, deleteAccount);
 
 module.exports = router;

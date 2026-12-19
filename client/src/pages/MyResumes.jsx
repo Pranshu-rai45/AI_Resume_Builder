@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, Search, FileText, Trash2, Copy, Share2,
-  BarChart2, Download, MoreVertical, X
+  BarChart2, MoreVertical
 } from 'lucide-react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import Button from '../components/ui/Button';
@@ -92,7 +92,7 @@ const MyResumes = () => {
       <div className="p-4 lg:p-6 space-y-6">
         {/* Search */}
         <div className="relative">
-          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" />
+          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--color-rosewood)]" />
           <input
             type="text"
             placeholder="Search resumes..."
@@ -108,10 +108,10 @@ const MyResumes = () => {
             {[...Array(6)].map((_, i) => <SkeletonCard key={i} />)}
           </div>
         ) : resumes.length === 0 ? (
-          <div className="text-center py-24 glass rounded-2xl border border-white/8">
-            <FileText size={40} className="text-slate-600 mx-auto mb-4" />
-            <h3 className="text-white font-semibold mb-2">{search ? 'No resumes found' : 'No resumes yet'}</h3>
-            <p className="text-slate-500 text-sm mb-5">{search ? 'Try a different search term' : 'Create your first AI-powered resume'}</p>
+          <div className="text-center py-24 rounded-2xl bg-[var(--color-beige)] border border-[var(--color-border)]">
+            <FileText size={40} className="text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] mx-auto mb-4 opacity-75" />
+            <h3 className="text-[var(--color-heading)] font-semibold mb-2">{search ? 'No resumes found' : 'No resumes yet'}</h3>
+            <p className="text-[var(--color-body)] text-sm mb-5">{search ? 'Try a different search term' : 'Create your first AI-powered resume'}</p>
             {!search && <Button variant="primary" size="sm" onClick={handleCreate} loading={creating}><Plus size={16} /> Create Resume</Button>}
           </div>
         ) : (
@@ -122,7 +122,7 @@ const MyResumes = () => {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.05 }}
-                className="glass rounded-2xl border border-white/8 hover:border-white/20 p-5 transition-all group relative"
+                className="glass rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-secondary)] hover:shadow-[var(--shadow-hover)] p-5 transition-all group relative"
               >
                 {/* Header */}
                 <div className="flex items-start justify-between mb-4">
@@ -130,11 +130,11 @@ const MyResumes = () => {
                     className="flex-1 cursor-pointer min-w-0"
                     onClick={() => navigate(`/resume/${resume._id}`)}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500/20 to-purple-600/20 border border-blue-500/20 flex items-center justify-center mb-2">
-                      <FileText size={18} className="text-blue-400" />
+                    <div className="w-10 h-10 rounded-xl bg-[var(--color-beige)] border border-[var(--color-secondary-border)] flex items-center justify-center mb-2">
+                      <FileText size={18} className="text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)]" />
                     </div>
-                    <h3 className="font-semibold text-white text-sm truncate group-hover:text-blue-400 transition-colors">{resume.title}</h3>
-                    <p className="text-xs text-slate-500 capitalize">{resume.template} • {format(new Date(resume.updatedAt), 'MMM d, yyyy')}</p>
+                    <h3 className="font-semibold text-[var(--color-heading)] text-sm truncate group-hover:text-[var(--color-primary)] dark:group-hover:text-[var(--color-secondary-soft)] transition-colors">{resume.title}</h3>
+                    <p className="text-xs text-[var(--color-body)] capitalize">{resume.template} • {format(new Date(resume.updatedAt), 'MMM d, yyyy')}</p>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <CircularProgress value={resume.atsScore || 0} size={44} strokeWidth={4} label="ATS" />
@@ -142,7 +142,7 @@ const MyResumes = () => {
                     <div className="relative">
                       <button
                         onClick={(e) => { e.stopPropagation(); setActiveMenu(activeMenu === resume._id ? null : resume._id); }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-white hover:bg-white/8 transition-all"
+                        className="p-1.5 rounded-lg text-[var(--color-body)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] transition-all cursor-pointer"
                       >
                         <MoreVertical size={14} />
                       </button>
@@ -152,7 +152,7 @@ const MyResumes = () => {
                             initial={{ opacity: 0, scale: 0.9, y: -5 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.9, y: -5 }}
-                            className="absolute right-0 top-8 z-20 w-40 bg-slate-800 rounded-xl border border-white/10 shadow-2xl overflow-hidden"
+                            className="absolute right-0 top-8 z-20 w-40 bg-[var(--color-surface)] rounded-xl border border-[var(--color-border)] shadow-[var(--shadow-hover)] overflow-hidden"
                             onClick={e => e.stopPropagation()}
                           >
                             {[
@@ -161,7 +161,7 @@ const MyResumes = () => {
                               { icon: Trash2, label: 'Delete', action: () => { setDeleteModal(resume._id); setActiveMenu(null); }, danger: true },
                             ].map(({ icon: Icon, label, action, danger }) => (
                               <button key={label} onClick={action}
-                                className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm transition-colors ${danger ? 'text-red-400 hover:bg-red-500/10' : 'text-slate-300 hover:bg-white/8 hover:text-white'}`}>
+                                className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm transition-colors cursor-pointer ${danger ? 'text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]' : 'text-[var(--color-heading)] hover:bg-[var(--color-beige)]/70'}`}>
                                 <Icon size={14} /> {label}
                               </button>
                             ))}
@@ -173,7 +173,7 @@ const MyResumes = () => {
                 </div>
 
                 {/* Footer actions */}
-                <div className="flex gap-2 pt-3 border-t border-white/6">
+                <div className="flex gap-2 pt-3 border-t border-[var(--color-border)]">
                   <Button variant="ghost" size="sm" className="flex-1 text-xs" onClick={() => navigate(`/resume/${resume._id}`)}>
                     Edit
                   </Button>
@@ -189,7 +189,7 @@ const MyResumes = () => {
 
       {/* Delete Confirmation Modal */}
       <Modal isOpen={!!deleteModal} onClose={() => setDeleteModal(null)} title="Delete Resume" size="sm">
-        <p className="text-slate-400 text-sm mb-5">Are you sure you want to delete this resume? This action cannot be undone.</p>
+        <p className="text-[var(--color-body)] text-sm mb-5">Are you sure you want to delete this resume? This action cannot be undone.</p>
         <div className="flex gap-3">
           <Button variant="secondary" className="flex-1" onClick={() => setDeleteModal(null)}>Cancel</Button>
           <Button variant="danger" className="flex-1" onClick={handleDelete}><Trash2 size={14} /> Delete</Button>

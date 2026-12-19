@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X, Zap } from 'lucide-react';
 import Button from '../ui/Button';
@@ -15,9 +15,9 @@ const navLinks = [
 
 const Navbar = () => {
   const [scrolled, setScrolled] = useState(false);
+  const [activeLink, setActiveLink] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
   const { isAuthenticated } = useAuth();
-  const location = useLocation();
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 20);
@@ -25,8 +25,9 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const scrollTo = (href) => {
+  const scrollTo = (href, label) => {
     if (href.startsWith('#')) {
+      setActiveLink(label);
       document.querySelector(href)?.scrollIntoView({ behavior: 'smooth' });
       setMobileOpen(false);
     }
@@ -37,33 +38,43 @@ const Navbar = () => {
       initial={{ y: -100 }}
       animate={{ y: 0 }}
       transition={{ duration: 0.6, ease: 'easeOut' }}
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 border-b ${
         scrolled
-          ? 'app-header border-b shadow-lg shadow-black/10'
-          : 'bg-transparent'
+          ? 'app-header border-[var(--color-border)] shadow-[var(--shadow-card)]'
+          : 'bg-[var(--color-navbar)]/75 backdrop-blur-md border-[var(--color-border)]/60'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 md:h-20">
-          {/* Logo */}
+          {/* Logo: Royal Maroon in light mode, Soft Champagne in dark mode */}
           <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
-              <Zap size={18} className="text-white fill-white" />
+            <div className="w-9 h-9 rounded-xl bg-[var(--gradient-primary)] flex items-center justify-center shadow-[var(--shadow-button)] group-hover:scale-105 transition-transform border border-[var(--color-secondary)]/40">
+              <Zap size={18} className="text-[var(--color-secondary-soft)] fill-[var(--color-secondary-soft)]" />
             </div>
-            <span className="font-bold text-lg gradient-text-blue">ResumeAI</span>
+            <span className="font-bold text-lg text-[#6B172B] dark:text-[#DFC690] tracking-tight transition-colors">
+              ResumeAI
+            </span>
           </Link>
 
           {/* Desktop Nav */}
           <div className="hidden md:flex items-center gap-1">
-            {navLinks.map(link => (
-              <button
-                key={link.label}
-                onClick={() => scrollTo(link.href)}
-                className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white rounded-xl hover:bg-white/8 transition-all"
-              >
-                {link.label}
-              </button>
-            ))}
+            {navLinks.map(link => {
+              const isActive = activeLink === link.label;
+              return (
+                <button
+                  key={link.label}
+                  onClick={() => scrollTo(link.href, link.label)}
+                  data-active={isActive}
+                  className={`nav-link-underline px-4 py-2 text-sm font-medium rounded-xl transition-all cursor-pointer ${
+                    isActive
+                      ? 'text-[#6B172B] dark:text-[#DFC690]'
+                      : 'text-[var(--color-body)] hover:text-[#6B172B] dark:hover:text-[#DFC690]'
+                  }`}
+                >
+                  {link.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Desktop CTA */}
@@ -76,7 +87,7 @@ const Navbar = () => {
             ) : (
               <>
                 <Link to="/login">
-                  <Button variant="ghost" size="sm">Sign In</Button>
+                  <Button variant="outline" size="sm">Sign In</Button>
                 </Link>
                 <Link to="/register">
                   <Button variant="primary" size="sm">Get Started Free</Button>
@@ -90,7 +101,8 @@ const Navbar = () => {
             <ThemeToggle />
             <button
               onClick={() => setMobileOpen(v => !v)}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/8 transition-all"
+              className="p-2 rounded-xl text-[var(--color-heading)] hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] transition-all cursor-pointer"
+              aria-label="Toggle navigation menu"
             >
               {mobileOpen ? <X size={22} /> : <Menu size={22} />}
             </button>
@@ -105,14 +117,14 @@ const Navbar = () => {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="md:hidden bg-slate-900/98 backdrop-blur-xl border-b border-white/8"
+            className="md:hidden app-header border-b border-[var(--color-border)]"
           >
             <div className="px-4 py-4 space-y-1">
               {navLinks.map(link => (
                 <button
                   key={link.label}
-                  onClick={() => scrollTo(link.href)}
-                  className="w-full text-left px-4 py-3 text-slate-300 hover:text-white hover:bg-white/8 rounded-xl transition-all"
+                  onClick={() => scrollTo(link.href, link.label)}
+                  className="w-full text-left px-4 py-3 text-[var(--color-heading)] hover:text-[var(--color-primary)] dark:hover:text-[var(--color-secondary-soft)] hover:bg-[var(--color-primary-soft)] rounded-xl transition-all font-medium cursor-pointer"
                 >
                   {link.label}
                 </button>

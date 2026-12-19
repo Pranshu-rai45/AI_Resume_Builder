@@ -1,6 +1,19 @@
 const { v4: uuidv4 } = require('uuid');
 const Resume = require('../models/Resume');
 const { trackEvent } = require('../utils/analyticsTracker');
+const { getWebsiteSettings } = require('../middleware/maintenance');
+
+const recentExportIds = new Map();
+const isDuplicateExport = (exportId) => {
+  if (!exportId || typeof exportId !== 'string') return false;
+  const now = Date.now();
+  for (const [k, ts] of recentExportIds.entries()) {
+    if (now - ts > 30000) recentExportIds.delete(k);
+  }
+  if (recentExportIds.has(exportId)) return true;
+  recentExportIds.set(exportId, now);
+  return false;
+};
 
 // @desc    Get all resumes for user
 // @route   GET /api/resumes
@@ -79,6 +92,16 @@ const getSharedResume = async (req, res, next) => {
 const createResume = async (req, res, next) => {
   try {
     const { title, template, colorScheme, fontFamily } = req.body;
+    const targetTemplate = template || 'modern';
+
+    const settings = await getWebsiteSettings();
+    if (req.user.role !== 'admin' && Array.isArray(settings.disabledTemplates) && settings.disabledTemplates.includes(targetTemplate)) {
+      return res.status(403).json({
+        success: false,
+        code: 'TEMPLATE_DISABLED',
+        message: 'This resume template is currently unavailable. Please choose another template.'
+      });
+    }
 
     // Check free plan limit
     if (req.user.plan === 'free') {
@@ -94,13 +117,17 @@ const createResume = async (req, res, next) => {
     const resumeData = {
       user: req.user._id,
       title: title || 'My Resume',
-      template: template || 'modern'
+      template: targetTemplate
     };
     if (colorScheme) resumeData.colorScheme = colorScheme;
     if (fontFamily) resumeData.fontFamily = fontFamily;
 
     const resume = await Resume.create(resumeData);
-    trackEvent(req.user._id, 'resume_created', { resumeId: resume._id, title });
+    trackEvent(req.user._id, 'resume_created', {
+      resumeId: resume._id,
+      title,
+      template: resume.template
+    });
 
     res.status(201).json({ success: true, data: resume });
   } catch (error) {
@@ -127,6 +154,17 @@ const updateResume = async (req, res, next) => {
       }
     });
 
+    if (updates.template && req.user.role !== 'admin') {
+      const settings = await getWebsiteSettings();
+      if (Array.isArray(settings.disabledTemplates) && settings.disabledTemplates.includes(updates.template)) {
+        return res.status(403).json({
+          success: false,
+          code: 'TEMPLATE_DISABLED',
+          message: 'This resume template is currently unavailable. Please choose another template.'
+        });
+      }
+    }
+
     const resume = await Resume.findOneAndUpdate(
       { _id: req.params.id, user: req.user._id },
       { $set: updates },
@@ -139,7 +177,10 @@ const updateResume = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Resume not found.' });
     }
 
-    trackEvent(req.user._id, 'resume_updated', { resumeId: resume._id });
+    trackEvent(req.user._id, 'resume_updated', {
+      resumeId: resume._id,
+      template: resume.template
+    });
 
     res.json({ success: true, data: resume });
   } catch (error) {
@@ -223,12 +264,34 @@ const shareResume = async (req, res, next) => {
 // @access  Private
 const trackDownload = async (req, res, next) => {
   try {
-    await Resume.updateOne(
-      { _id: req.params.id, user: req.user._id },
-      { $inc: { downloadCount: 1 } }
-    );
+    const settings = await getWebsiteSettings();
+    if (req.user.role !== 'admin' && settings.resumeDownloadEnabled === false) {
+      return res.status(503).json({
+        success: false,
+        code: 'FEATURE_DISABLED',
+        message: 'Resume downloading is temporarily disabled by the administrator.'
+      });
+    }
 
-    trackEvent(req.user._id, 'resume_downloaded', { resumeId: req.params.id });
+    const exportId = req.body?.exportId;
+    if (isDuplicateExport(`${req.user._id}:${req.params.id}:${exportId || ''}`)) {
+      return res.json({ success: true, deduplicated: true, message: 'Download already tracked.' });
+    }
+
+    const resume = await Resume.findOneAndUpdate(
+      { _id: req.params.id, user: req.user._id },
+      { $inc: { downloadCount: 1 } },
+      { new: true }
+    ).select('template').lean();
+
+    if (!resume) {
+      return res.status(404).json({ success: false, message: 'Resume not found.' });
+    }
+
+    trackEvent(req.user._id, 'resume_downloaded', {
+      resumeId: req.params.id,
+      template: resume.template || 'modern'
+    });
 
     res.json({ success: true, message: 'Download tracked.' });
   } catch (error) {

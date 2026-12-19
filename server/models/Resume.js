@@ -184,6 +184,8 @@ resumeSchema.pre('save', function(next) {
 // Indexes for faster queries
 resumeSchema.index({ user: 1, updatedAt: -1 });
 resumeSchema.index({ user: 1, createdAt: -1 });
+resumeSchema.index({ template: 1, createdAt: -1 });
+resumeSchema.index({ createdAt: -1 });
 resumeSchema.index({ shareToken: 1, isPublic: 1 });
 
 module.exports = mongoose.model('Resume', resumeSchema);

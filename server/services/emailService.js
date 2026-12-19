@@ -1,10 +1,35 @@
 const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
+
+let customProviderOverride = null;
+
+const setEmailProviderForTesting = (provider) => {
+  customProviderOverride = provider;
+};
+
+const isConfiguredValue = (val, placeholders = []) => {
+  if (!val || typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  return !placeholders.some((p) => trimmed.toLowerCase().includes(p.toLowerCase()));
+};
+
+const hasValidResendConfig = () =>
+  isConfiguredValue(process.env.RESEND_API_KEY, ['your_resend_api_key', 're_placeholder']);
+
+const hasValidSmtpConfig = () =>
+  isConfiguredValue(process.env.EMAIL_USER, ['your_email@gmail.com', 'example.com']) &&
+  isConfiguredValue(process.env.EMAIL_PASS, ['your_app_password', 'changeme']);
 
 const createTransporter = () => {
+  const port = parseInt(process.env.EMAIL_PORT, 10) || 587;
   return nodemailer.createTransport({
     host: process.env.EMAIL_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.EMAIL_PORT) || 587,
-    secure: false,
+    port,
+    secure: port === 465,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
     auth: {
       user: process.env.EMAIL_USER,
       pass: process.env.EMAIL_PASS
@@ -12,80 +37,206 @@ const createTransporter = () => {
   });
 };
 
+const getFromAddress = () =>
+  process.env.EMAIL_FROM || 'ResumeAI <onboarding@resend.dev>';
+
+const escapeHtml = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const sendEmail = async ({ to, subject, html, text }) => {
-  try {
-    const transporter = createTransporter();
-    const info = await transporter.sendMail({
-      from: process.env.EMAIL_FROM || 'AI Resume Builder <noreply@airesume.com>',
-      to,
-      subject,
-      html,
-      text: text || html.replace(/<[^>]*>/g, '')
-    });
-    console.log(`📧 Email sent: ${info.messageId}`);
-    return info;
-  } catch (error) {
-    console.error('❌ Email error:', error.message);
-    throw new Error('Email could not be sent');
+  if (customProviderOverride) {
+    return customProviderOverride.sendEmail({ to, subject, html, text });
   }
+
+  const from = getFromAddress();
+  const plainText = text || html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // Primary: Resend HTTPS API (recommended for Render & cloud hosts where SMTP ports are restricted)
+  if (hasValidResendConfig()) {
+    try {
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      const { data, error } = await resend.emails.send({
+        from,
+        to: [to],
+        subject,
+        html,
+        text: plainText
+      });
+
+      if (error) {
+        console.error('❌ Email delivery error (Resend):', error.message || error.name || 'Unknown error');
+        const err = new Error('Email could not be sent. Please try again.');
+        err.statusCode = 502;
+        throw err;
+      }
+
+      if (process.env.NODE_ENV !== 'test') {
+        console.log(`📧 Email sent via Resend: ${data?.id || 'ok'}`);
+      }
+      return { provider: 'resend', id: data?.id };
+    } catch (error) {
+      if (error.statusCode) throw error;
+      console.error('❌ Email delivery error (Resend):', error.message);
+      const err = new Error('Email could not be sent. Please try again.');
+      err.statusCode = 502;
+      throw err;
+    }
+  }
+
+  // Fallback: SMTP via Nodemailer when valid non-placeholder credentials are provided
+  if (hasValidSmtpConfig()) {
+    try {
+      const transporter = createTransporter();
+      const info = await transporter.sendMail({
+        from,
+        to,
+        subject,
+        html,
+        text: plainText
+      });
+      if (process.env.NODE_ENV !== 'test') {
+        console.log(`📧 Email sent via SMTP: ${info.messageId}`);
+      }
+      return { provider: 'smtp', id: info.messageId };
+    } catch (error) {
+      console.error('❌ Email delivery error (SMTP):', error.code || error.message);
+      const err = new Error('Email could not be sent. Please try again.');
+      err.statusCode = 502;
+      throw err;
+    }
+  }
+
+  console.error('❌ Email configuration error: Neither RESEND_API_KEY nor valid SMTP credentials (EMAIL_USER / EMAIL_PASS) are configured.');
+  const configErr = new Error('Email delivery service is not configured on the server.');
+  configErr.statusCode = 503;
+  throw configErr;
 };
 
-const sendPasswordResetEmail = async (email, name, resetUrl) => {
+const sendOtpEmail = async ({ to, name, otp, purposeLabel = 'verification', expiryMinutes = 5 }) => {
+  const safeName = escapeHtml(name || 'there');
+  const safePurpose = escapeHtml(purposeLabel);
+  const safeOtp = escapeHtml(otp);
+
   const html = `
     <!DOCTYPE html>
     <html>
-    <head><meta charset="utf-8"><title>Reset Password</title></head>
-    <body style="font-family: 'Inter', Arial, sans-serif; background: #0F172A; margin: 0; padding: 40px 20px;">
-      <div style="max-width: 600px; margin: 0 auto; background: linear-gradient(135deg, #1E293B, #0F172A); border-radius: 16px; overflow: hidden; border: 1px solid rgba(99,102,241,0.2);">
-        <div style="background: linear-gradient(135deg, #2563EB, #7C3AED); padding: 40px; text-align: center;">
-          <h1 style="color: white; margin: 0; font-size: 28px; font-weight: 700;">🚀 AI Resume Builder</h1>
+    <head><meta charset="utf-8"><title>Your ResumeAI Verification Code</title></head>
+    <body style="font-family: 'Inter', Arial, sans-serif; background-color: #F8F3EB; margin: 0; padding: 32px 16px; color: #292321;">
+      <div style="max-width: 580px; margin: 0 auto; background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E5D9C9; box-shadow: 0 8px 30px rgba(41, 35, 33, 0.08);">
+        <div style="background: linear-gradient(135deg, #6B172B 0%, #521020 100%); padding: 32px 24px; text-align: center; border-bottom: 3px solid #C6A15B;">
+          <h1 style="color: #F8F3EB; margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em;">ResumeAI</h1>
+          <p style="color: #DFC690; margin: 6px 0 0; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase;">Security Verification</p>
         </div>
-        <div style="padding: 40px;">
-          <h2 style="color: #E2E8F0; margin-bottom: 16px;">Reset Your Password</h2>
-          <p style="color: #94A3B8; font-size: 16px; line-height: 1.6;">Hi ${name},</p>
-          <p style="color: #94A3B8; font-size: 16px; line-height: 1.6;">You requested a password reset for your AI Resume Builder account. Click the button below to create a new password:</p>
-          <div style="text-align: center; margin: 32px 0;">
-            <a href="${resetUrl}" style="background: linear-gradient(135deg, #2563EB, #7C3AED); color: white; padding: 14px 32px; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 16px; display: inline-block;">Reset Password</a>
+        <div style="padding: 36px 28px;">
+          <p style="color: #292321; font-size: 16px; font-weight: 600; margin: 0 0 12px;">Hello ${safeName},</p>
+          <p style="color: #625851; font-size: 15px; line-height: 1.6; margin: 0 0 24px;">
+            Use the six-digit verification code below to complete your ${safePurpose} on ResumeAI:
+          </p>
+          <div style="background-color: #F8F3EB; border: 1.5px solid #C6A15B; border-radius: 12px; padding: 22px 16px; text-align: center; margin: 0 0 24px;">
+            <span style="font-family: 'Courier New', monospace; font-size: 36px; font-weight: 800; letter-spacing: 10px; color: #6B172B; display: inline-block;">${safeOtp}</span>
           </div>
-          <p style="color: #64748B; font-size: 14px;">This link expires in 1 hour. If you didn't request this, please ignore this email.</p>
-          <p style="color: #475569; font-size: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid rgba(99,102,241,0.1);">If the button doesn't work, copy and paste this link into your browser:<br><a href="${resetUrl}" style="color: #6366F1;">${resetUrl}</a></p>
+          <p style="color: #292321; font-size: 14px; font-weight: 600; margin: 0 0 16px;">
+            ⏳ This code expires in ${expiryMinutes} minutes and can only be used once.
+          </p>
+          <div style="background-color: #F8F3EB; border-left: 4px solid #C87D28; border-radius: 8px; padding: 14px 16px; margin: 0 0 20px;">
+            <p style="color: #625851; font-size: 13px; line-height: 1.5; margin: 0;">
+              <strong style="color: #292321;">Security Warning:</strong> Never share this code with anyone. ResumeAI support will never ask for your verification code or password.
+            </p>
+          </div>
+          <p style="color: #625851; font-size: 13px; line-height: 1.6; margin: 0;">
+            If you did not request this verification code, you can safely ignore this email—your account remains secure. If you suspect unauthorized activity, please change your password immediately.
+          </p>
+        </div>
+        <div style="background-color: #292321; padding: 20px 28px; text-align: center;">
+          <p style="color: #DFC690; font-size: 12px; font-weight: 600; margin: 0 0 4px;">ResumeAI — AI Resume Builder</p>
+          <p style="color: #C9BAB2; font-size: 11px; margin: 0;">This is an automated security message. Please do not reply.</p>
         </div>
       </div>
     </body>
     </html>
   `;
-  return sendEmail({ to: email, subject: '🔐 Reset Your AI Resume Builder Password', html });
+
+  return sendEmail({
+    to,
+    subject: 'Your ResumeAI Verification Code',
+    html,
+    text: `Hello ${name || 'there'}, your ResumeAI ${purposeLabel} verification code is ${otp}. It expires in ${expiryMinutes} minutes. Never share this code with anyone. If you did not request this code, please ignore this email.`
+  });
+};
+
+const sendPasswordChangedEmail = async (email, name) => {
+  const safeName = escapeHtml(name || 'there');
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"><title>Password Changed</title></head>
+    <body style="font-family: 'Inter', Arial, sans-serif; background-color: #F8F3EB; margin: 0; padding: 32px 16px; color: #292321;">
+      <div style="max-width: 580px; margin: 0 auto; background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E5D9C9;">
+        <div style="background: linear-gradient(135deg, #6B172B 0%, #521020 100%); padding: 28px 24px; text-align: center; border-bottom: 3px solid #C6A15B;">
+          <h1 style="color: #F8F3EB; margin: 0; font-size: 24px; font-weight: 700;">ResumeAI</h1>
+        </div>
+        <div style="padding: 32px 28px;">
+          <h2 style="color: #6B172B; margin: 0 0 12px; font-size: 20px;">Password Changed Successfully</h2>
+          <p style="color: #625851; font-size: 15px; line-height: 1.6;">Hi ${safeName},</p>
+          <p style="color: #625851; font-size: 15px; line-height: 1.6;">
+            Your ResumeAI account password was just updated, and all previous login sessions have been signed out for your protection.
+          </p>
+          <p style="color: #625851; font-size: 13px; line-height: 1.6; margin-top: 20px;">
+            If you did not make this change, please contact support and recover your account immediately.
+          </p>
+        </div>
+        <div style="background-color: #292321; padding: 18px 28px; text-align: center;">
+          <p style="color: #C9BAB2; font-size: 11px; margin: 0;">© ${new Date().getFullYear()} ResumeAI. All rights reserved.</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  return sendEmail({
+    to: email,
+    subject: 'Your ResumeAI Password Was Changed',
+    html
+  });
 };
 
 const sendWelcomeEmail = async (email, name) => {
+  const safeName = escapeHtml(name || 'there');
+  const dashboardUrl = `${process.env.CLIENT_URL || 'http://localhost:5173'}/dashboard`;
   const html = `
     <!DOCTYPE html>
     <html>
-    <head><meta charset="utf-8"><title>Welcome!</title></head>
-    <body style="font-family: 'Inter', Arial, sans-serif; background: #0F172A; margin: 0; padding: 40px 20px;">
-      <div style="max-width: 600px; margin: 0 auto; background: linear-gradient(135deg, #1E293B, #0F172A); border-radius: 16px; overflow: hidden; border: 1px solid rgba(99,102,241,0.2);">
-        <div style="background: linear-gradient(135deg, #2563EB, #7C3AED); padding: 40px; text-align: center;">
-          <h1 style="color: white; margin: 0; font-size: 28px; font-weight: 700;">🚀 AI Resume Builder</h1>
+    <head><meta charset="utf-8"><title>Welcome to ResumeAI</title></head>
+    <body style="font-family: 'Inter', Arial, sans-serif; background-color: #F8F3EB; margin: 0; padding: 32px 16px; color: #292321;">
+      <div style="max-width: 580px; margin: 0 auto; background-color: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E5D9C9;">
+        <div style="background: linear-gradient(135deg, #6B172B 0%, #521020 100%); padding: 32px 24px; text-align: center; border-bottom: 3px solid #C6A15B;">
+          <h1 style="color: #F8F3EB; margin: 0; font-size: 26px; font-weight: 700;">ResumeAI</h1>
         </div>
-        <div style="padding: 40px;">
-          <h2 style="color: #E2E8F0;">Welcome, ${name}! 🎉</h2>
-          <p style="color: #94A3B8; font-size: 16px; line-height: 1.6;">Your account has been created successfully. Start building your dream resume with the power of AI!</p>
-          <div style="background: rgba(99,102,241,0.1); border-radius: 12px; padding: 24px; margin: 24px 0; border: 1px solid rgba(99,102,241,0.2);">
-            <h3 style="color: #E2E8F0; margin-top: 0;">What you can do:</h3>
-            <ul style="color: #94A3B8; line-height: 2;">
-              <li>✨ Generate professional resumes with AI</li>
-              <li>📊 Check your ATS score instantly</li>
-              <li>🎨 Choose from 5 premium templates</li>
-              <li>📥 Export as PDF with one click</li>
-            </ul>
+        <div style="padding: 32px 28px;">
+          <h2 style="color: #6B172B; margin: 0 0 12px;">Welcome, ${safeName}!</h2>
+          <p style="color: #625851; font-size: 15px; line-height: 1.6;">Your ResumeAI account is verified and ready. Start building your dream resume with the power of AI!</p>
+          <div style="text-align: center; margin: 28px 0;">
+            <a href="${dashboardUrl}" style="background: linear-gradient(135deg, #6B172B, #521020); color: #FFFFFF; padding: 13px 28px; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 15px; display: inline-block;">Go to Dashboard →</a>
           </div>
-          <a href="${process.env.CLIENT_URL}/dashboard" style="background: linear-gradient(135deg, #2563EB, #7C3AED); color: white; padding: 14px 32px; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 16px; display: inline-block;">Go to Dashboard →</a>
+        </div>
+        <div style="background-color: #292321; padding: 18px 28px; text-align: center;">
+          <p style="color: #C9BAB2; font-size: 11px; margin: 0;">© ${new Date().getFullYear()} ResumeAI. All rights reserved.</p>
         </div>
       </div>
     </body>
     </html>
   `;
-  return sendEmail({ to: email, subject: '🎉 Welcome to AI Resume Builder!', html });
+  return sendEmail({ to: email, subject: 'Welcome to ResumeAI!', html });
 };
 
-module.exports = { sendEmail, sendPasswordResetEmail, sendWelcomeEmail };
+module.exports = {
+  sendEmail,
+  sendOtpEmail,
+  sendPasswordChangedEmail,
+  sendWelcomeEmail,
+  setEmailProviderForTesting
+};

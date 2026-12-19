@@ -58,30 +58,30 @@ const Skills = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div><h2 className="text-lg font-bold text-white mb-0.5">Skills</h2><p className="text-sm text-slate-400">Your technical and professional skills</p></div>
+        <div><h2 className="text-lg font-bold text-[var(--color-heading)] mb-0.5">Skills</h2><p className="text-sm text-[var(--color-body)]">Your technical and professional skills</p></div>
         <div className="flex gap-2">
           <button onClick={suggestSkills} disabled={suggesting}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-400 hover:bg-purple-500/30 text-xs font-medium disabled:opacity-50">
-            {suggesting ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} AI Suggest
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white shadow-[var(--shadow-button)] text-xs font-medium disabled:opacity-50 cursor-pointer transition-all">
+            {suggesting ? <Loader2 size={12} className="animate-spin text-white" /> : <Sparkles size={12} className="text-[var(--color-secondary-soft)]" />} AI Suggest
           </button>
           <Button variant="primary" size="sm" onClick={addCategory} icon={<Plus size={14} />}>Category</Button>
         </div>
       </div>
       {items.length === 0 && (
-        <div className="text-center py-10 glass rounded-xl border border-white/8">
-          <p className="text-slate-500 text-sm mb-3">No skills added yet</p>
+        <div className="text-center py-10 rounded-xl bg-[var(--color-beige)]/60 border border-[var(--color-border)]">
+          <p className="text-[var(--color-body)] text-sm mb-3">No skills added yet</p>
           <div className="flex gap-2 justify-center">
             <Button variant="secondary" size="sm" onClick={addCategory} icon={<Plus size={14} />}>Add Category</Button>
-            <Button variant="secondary" size="sm" onClick={suggestSkills} loading={suggesting} icon={<Sparkles size={14} />}>AI Suggest</Button>
+            <Button variant="secondary" size="sm" onClick={suggestSkills} loading={suggesting} icon={<Sparkles size={14} className="text-[var(--color-secondary)]" />}>AI Suggest</Button>
           </div>
         </div>
       )}
       {items.map(item => (
-        <div key={item.id} className="glass rounded-xl border border-white/8 p-4 space-y-3">
+        <div key={item.id} className="glass rounded-xl p-4 space-y-3">
           <div className="grid sm:grid-cols-2 gap-3">
             <Input label="Category" placeholder="Technical Skills" value={item.category} onChange={e => updateCategory(item.id, 'category', e.target.value)} />
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-slate-300">Level</label>
+              <label className="text-sm font-medium text-[var(--color-heading)]">Level</label>
               <select value={item.level} onChange={e => updateCategory(item.id, 'level', e.target.value)} className="form-input">
                 {['Beginner', 'Intermediate', 'Advanced', 'Expert'].map(l => <option key={l} value={l}>{l}</option>)}
               </select>
@@ -90,9 +90,9 @@ const Skills = () => {
           <div>
             <div className="flex flex-wrap gap-1.5 mb-2">
               {item.skills.map(skill => (
-                <span key={skill} className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-500/20 border border-blue-500/30 text-blue-400 text-xs rounded-full">
+                <span key={skill} className="inline-flex items-center gap-1 px-2.5 py-1 bg-[var(--color-primary-soft)] border border-[var(--color-primary-border)] text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] text-xs rounded-full font-medium">
                   {skill}
-                  <button onClick={() => removeSkill(item.id, skill)} className="hover:text-red-400"><X size={10} /></button>
+                  <button onClick={() => removeSkill(item.id, skill)} className="hover:text-[var(--color-danger)] cursor-pointer"><X size={10} /></button>
                 </span>
               ))}
             </div>
@@ -102,7 +102,7 @@ const Skills = () => {
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(item.id, skillInput[item.id] || ''); } }} />
           </div>
           <div className="flex justify-end">
-            <button onClick={() => removeCategory(item.id)} className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1">
+            <button onClick={() => removeCategory(item.id)} className="text-xs text-[var(--color-danger)] hover:underline flex items-center gap-1 cursor-pointer">
               <Trash2 size={12} /> Remove Category
             </button>
           </div>

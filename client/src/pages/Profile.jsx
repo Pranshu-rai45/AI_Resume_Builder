@@ -56,31 +56,32 @@ const Profile = () => {
   return (
     <DashboardLayout title="Profile" subtitle="Manage your account information">
       <div className="p-4 lg:p-6 max-w-2xl">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl border border-white/8 p-6">
-          {/* Avatar */}
-          <div className="flex items-center gap-5 mb-6 pb-6 border-b border-white/8">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl border border-[var(--color-border)] p-6">
+          {/* Avatar with Warm Beige background */}
+          <div className="flex items-center gap-5 mb-6 pb-6 border-b border-[var(--color-border)]">
             <div className="relative">
-              <div className="w-20 h-20 rounded-2xl overflow-hidden bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
+              <div className="w-20 h-20 rounded-2xl overflow-hidden bg-[var(--color-beige)] border-2 border-[var(--color-secondary)] flex items-center justify-center">
                 {user?.avatar ? (
                   <img src={`http://localhost:5000${user.avatar}`} alt="Avatar" className="w-full h-full object-cover" />
                 ) : (
-                  <span className="text-white text-3xl font-bold">{user?.name?.charAt(0)}</span>
+                  <span className="text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] text-3xl font-bold">{user?.name?.charAt(0)}</span>
                 )}
               </div>
               <button
                 onClick={() => fileRef.current?.click()}
-                className="absolute -bottom-2 -right-2 w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center hover:bg-blue-700 transition-colors shadow-lg"
+                className="absolute -bottom-2 -right-2 w-8 h-8 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] flex items-center justify-center transition-colors shadow-[var(--shadow-button)] border border-[var(--color-secondary)]/50 cursor-pointer"
+                aria-label="Upload avatar"
               >
-                {uploading ? <Loader2 size={14} className="animate-spin text-white" /> : <Camera size={14} className="text-white" />}
+                {uploading ? <Loader2 size={14} className="animate-spin text-white" /> : <Camera size={14} className="text-[var(--color-secondary-soft)]" />}
               </button>
             </div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
             <div>
-              <h3 className="font-semibold text-white">{user?.name}</h3>
-              <p className="text-sm text-slate-400">{user?.email}</p>
-              <p className="text-xs text-slate-500 mt-0.5 capitalize">{user?.plan} Plan</p>
+              <h3 className="font-semibold text-[var(--color-heading)]">{user?.name}</h3>
+              <p className="text-sm text-[var(--color-body)]">{user?.email}</p>
+              <p className="text-xs text-[var(--color-secondary)] font-medium mt-0.5 capitalize">{user?.plan} Plan</p>
               {user?.avatar && (
-                <button onClick={handleDeleteAvatar} className="text-xs text-red-400 hover:text-red-300 mt-1.5 flex items-center gap-1">
+                <button onClick={handleDeleteAvatar} className="text-xs text-[var(--color-danger)] hover:underline mt-1.5 flex items-center gap-1 cursor-pointer">
                   <Trash2 size={10} /> Remove photo
                 </button>
               )}
@@ -103,13 +104,13 @@ const Profile = () => {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
           className="grid grid-cols-3 gap-3 mt-4">
           {[
-            { label: 'Plan', value: user?.plan?.toUpperCase() || 'FREE', color: 'text-blue-400' },
-            { label: 'AI Usage', value: `${user?.aiUsageCount}/${user?.aiUsageLimit}`, color: 'text-purple-400' },
-            { label: 'Role', value: user?.role?.toUpperCase() || 'USER', color: 'text-emerald-400' },
+            { label: 'Plan', value: user?.plan?.toUpperCase() || 'FREE', color: 'text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)]' },
+            { label: 'AI Usage', value: `${user?.aiUsageCount}/${user?.aiUsageLimit}`, color: 'text-[var(--color-secondary)]' },
+            { label: 'Role', value: user?.role?.toUpperCase() || 'USER', color: 'text-[var(--color-success)]' },
           ].map(({ label, value, color }) => (
-            <div key={label} className="glass rounded-xl border border-white/8 p-3 text-center">
+            <div key={label} className="glass rounded-xl border border-[var(--color-border)] p-3 text-center">
               <p className={`text-lg font-bold ${color}`}>{value}</p>
-              <p className="text-xs text-slate-500">{label}</p>
+              <p className="text-xs text-[var(--color-body)]">{label}</p>
             </div>
           ))}
         </motion.div>

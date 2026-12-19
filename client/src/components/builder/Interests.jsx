@@ -19,18 +19,18 @@ const Interests = () => {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-bold text-white mb-0.5">Interests & Hobbies</h2>
-        <p className="text-sm text-slate-400">Personal interests that show your character</p>
+        <h2 className="text-lg font-bold text-[var(--color-heading)] mb-0.5">Interests & Hobbies</h2>
+        <p className="text-sm text-[var(--color-body)]">Personal interests that show your character</p>
       </div>
-      <div className="glass rounded-xl border border-white/8 p-4 space-y-3">
+      <div className="glass rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap gap-2 min-h-12">
           {items.map(interest => (
-            <span key={interest} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-500/20 border border-purple-500/30 text-purple-300 text-sm rounded-full">
+            <span key={interest} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--color-secondary-tint)] border border-[var(--color-secondary-border)] text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] text-sm rounded-full font-medium">
               {interest}
-              <button onClick={() => updateSection('interests', items.filter(i => i !== interest))} className="hover:text-red-400 transition-colors"><X size={12} /></button>
+              <button onClick={() => updateSection('interests', items.filter(i => i !== interest))} className="hover:text-[var(--color-danger)] transition-colors cursor-pointer"><X size={12} /></button>
             </span>
           ))}
-          {items.length === 0 && <p className="text-slate-500 text-sm">No interests added yet</p>}
+          {items.length === 0 && <p className="text-[var(--color-body)] text-sm">No interests added yet</p>}
         </div>
         <div className="flex gap-2">
           <input
@@ -42,11 +42,11 @@ const Interests = () => {
           />
           <Button variant="primary" size="sm" onClick={addInterest} icon={<Plus size={14} />}>Add</Button>
         </div>
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/8">
-          <p className="w-full text-xs text-slate-500 mb-1">Suggestions:</p>
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--color-border)]">
+          <p className="w-full text-xs text-[var(--color-body)] mb-1">Suggestions:</p>
           {['Photography', 'Hiking', 'Machine Learning', 'Open Source', 'Reading', 'Gaming', 'Travel', 'Music'].map(s => (
             <button key={s} onClick={() => { if (!items.includes(s)) updateSection('interests', [...items, s]); }}
-              className="px-2 py-0.5 text-xs rounded-full border border-white/10 text-slate-400 hover:text-white hover:border-white/30 hover:bg-white/5 transition-all">
+              className="px-2.5 py-0.5 text-xs rounded-full border border-[var(--color-border)] text-[var(--color-body)] hover:text-[var(--color-primary)] dark:hover:text-[var(--color-secondary-soft)] hover:border-[var(--color-secondary)] hover:bg-[var(--color-secondary-tint)] transition-all cursor-pointer">
               + {s}
             </button>
           ))}

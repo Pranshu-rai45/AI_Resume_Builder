@@ -9,6 +9,8 @@ export const resumeService = {
   deleteResume: (id) => api.delete(`/resumes/${id}`),
   duplicateResume: (id) => api.post(`/resumes/${id}/duplicate`),
   shareResume: (id) => api.post(`/resumes/${id}/share`),
-  trackDownload: (id) => api.post(`/resumes/${id}/download`),
+  trackDownload: (id, exportId) => api.post(`/resumes/${id}/download`, {
+    exportId: exportId || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random()}`)
+  }),
   getStats: () => api.get('/resumes/stats'),
 };

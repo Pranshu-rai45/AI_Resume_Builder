@@ -52,23 +52,26 @@ const Settings = () => {
     <DashboardLayout title="Settings" subtitle="Manage your account preferences">
       <div className="p-4 lg:p-6 max-w-2xl space-y-5">
         {/* Theme */}
-        <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl border border-white/8 p-5">
-          <h3 className="font-semibold text-white mb-3 flex items-center gap-2">
-            {theme === 'dark' ? <Moon size={16} className="text-blue-400" /> : <Sun size={16} className="text-amber-400" />}
+        <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-2xl border border-[var(--color-border)] p-5">
+          <h3 className="font-semibold text-[var(--color-heading)] mb-3 flex items-center gap-2">
+            {theme === 'dark' ? <Moon size={16} className="text-[var(--color-secondary-soft)]" /> : <Sun size={16} className="text-[var(--color-secondary)]" />}
             Appearance
           </h3>
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-slate-300">Theme Mode</p>
-              <p className="text-xs text-slate-500">Choose between dark and light mode</p>
+              <p className="text-sm font-medium text-[var(--color-heading)]">Theme Mode</p>
+              <p className="text-xs text-[var(--color-body)]">Choose between dark and light mode</p>
             </div>
             <ThemeToggle />
           </div>
         </motion.div>
 
         {/* Change Password */}
-        <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="glass rounded-2xl border border-white/8 p-5">
-          <h3 className="font-semibold text-white mb-4 flex items-center gap-2"><Lock size={16} className="text-blue-400" />Change Password</h3>
+        <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="glass rounded-2xl border border-[var(--color-border)] p-5">
+          <h3 className="font-semibold text-[var(--color-heading)] mb-4 flex items-center gap-2">
+            <Lock size={16} className="text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)]" />
+            Change Password
+          </h3>
           <form onSubmit={handleChangePassword} className="space-y-3">
             <Input label="Current Password" type="password" value={passwordForm.currentPassword}
               onChange={e => setPasswordForm(p => ({ ...p, currentPassword: e.target.value }))} required />
@@ -81,16 +84,16 @@ const Settings = () => {
         </motion.div>
 
         {/* Danger Zone */}
-        <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass rounded-2xl border border-red-500/20 p-5">
-          <h3 className="font-semibold text-red-400 mb-2 flex items-center gap-2"><AlertTriangle size={16} />Danger Zone</h3>
-          <p className="text-slate-400 text-sm mb-4">Permanently deactivate your account. This action cannot be undone.</p>
+        <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass rounded-2xl border border-[var(--color-danger)]/35 p-5">
+          <h3 className="font-semibold text-[var(--color-danger)] mb-2 flex items-center gap-2"><AlertTriangle size={16} />Danger Zone</h3>
+          <p className="text-[var(--color-body)] text-sm mb-4">Permanently deactivate your account. This action cannot be undone.</p>
           <Button variant="danger" size="sm" onClick={() => setDeleteModal(true)}>Delete Account</Button>
         </motion.div>
       </div>
 
       <Modal isOpen={deleteModal} onClose={() => setDeleteModal(false)} title="Delete Account" size="sm">
         <div className="space-y-4">
-          <p className="text-slate-400 text-sm">This will permanently deactivate your account. Enter your password to confirm.</p>
+          <p className="text-[var(--color-body)] text-sm">This will permanently deactivate your account. Enter your password to confirm.</p>
           <Input label="Password" type="password" value={deletePassword} onChange={e => setDeletePassword(e.target.value)} placeholder="Enter your password" />
           <div className="flex gap-3">
             <Button variant="secondary" className="flex-1" onClick={() => setDeleteModal(false)}>Cancel</Button>

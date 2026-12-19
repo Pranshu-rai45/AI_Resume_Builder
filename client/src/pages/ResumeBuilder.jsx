@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ChevronLeft, ChevronRight, Save, Download, Eye, EyeOff,
-  Sparkles, CheckCircle2, AlertCircle, Loader2, Palette
+  CheckCircle2, AlertCircle, Loader2, Palette
 } from 'lucide-react';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import Button from '../components/ui/Button';
@@ -11,8 +11,6 @@ import { useResume } from '../context/ResumeContext';
 import { resumeService } from '../services/resumeService';
 import toast from 'react-hot-toast';
 import { exportToPDF } from '../utils/pdfExport';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
 
 // Builder steps
 import PersonalDetails from '../components/builder/PersonalDetails';
@@ -58,12 +56,11 @@ const ResumeBuilder = () => {
 
   useEffect(() => {
     if (id) {
-      loadResume(id).then(() => setLoading(false)).catch(err => {
+      loadResume(id).then(() => setLoading(false)).catch(() => {
         toast.error('Failed to load resume');
         navigate('/resumes');
       });
     } else {
-      // Create new resume on mount
       resumeService.createResume({ title: 'My Resume' }).then(data => {
         navigate(`/resume/${data.data._id}`, { replace: true });
       }).catch(err => {
@@ -103,8 +100,8 @@ const ResumeBuilder = () => {
       <DashboardLayout title="Resume Builder">
         <div className="flex items-center justify-center h-full">
           <div className="flex flex-col items-center gap-3">
-            <Loader2 size={32} className="animate-spin text-blue-400" />
-            <p className="text-slate-400">Loading resume...</p>
+            <Loader2 size={32} className="animate-spin text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)]" />
+            <p className="text-[var(--color-body)]">Loading resume...</p>
           </div>
         </div>
       </DashboardLayout>
@@ -118,13 +115,13 @@ const ResumeBuilder = () => {
       actions={
         <div className="flex items-center gap-2">
           {/* Autosave indicator */}
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs text-[var(--color-body)]">
             {saving ? (
-              <><Loader2 size={12} className="animate-spin text-blue-400" /><span className="text-blue-400">Saving...</span></>
+              <><Loader2 size={12} className="animate-spin text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)]" /><span className="text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)]">Saving...</span></>
             ) : isDirty ? (
-              <><AlertCircle size={12} className="text-amber-400" /><span className="text-amber-400">Unsaved</span></>
+              <><AlertCircle size={12} className="text-[var(--color-warning)]" /><span className="text-[var(--color-warning)]">Unsaved</span></>
             ) : (
-              <><CheckCircle2 size={12} className="text-emerald-400" /><span>Saved</span></>
+              <><CheckCircle2 size={12} className="text-[var(--color-success)]" /><span>Saved</span></>
             )}
           </div>
           <Button variant="ghost" size="sm" onClick={() => setShowPreview(v => !v)}>
@@ -144,7 +141,7 @@ const ResumeBuilder = () => {
         {/* Editor Panel */}
         <div className={`flex-1 flex flex-col overflow-hidden ${showPreview ? 'hidden lg:flex' : 'flex'}`}>
           {/* Step Indicator */}
-          <div className="flex-shrink-0 px-4 lg:px-6 pt-4">
+          <div className="flex-shrink-0 px-4 lg:px-6 pt-4 border-b border-[var(--color-border)] pb-2 bg-[var(--color-surface)]/50">
             <StepIndicator steps={STEPS} currentStep={currentStep} onStepClick={setCurrentStep} />
           </div>
 
@@ -164,7 +161,7 @@ const ResumeBuilder = () => {
           </div>
 
           {/* Navigation */}
-          <div className="flex-shrink-0 px-4 lg:px-6 py-4 border-t border-white/8 flex items-center justify-between gap-3">
+          <div className="flex-shrink-0 px-4 lg:px-6 py-4 border-t border-[var(--color-border)] bg-[var(--color-surface)]/60 flex items-center justify-between gap-3">
             <Button
               variant="secondary" size="sm"
               onClick={() => setCurrentStep(p => Math.max(0, p - 1))}
@@ -173,7 +170,7 @@ const ResumeBuilder = () => {
             >
               Previous
             </Button>
-            <span className="text-xs text-slate-500">{currentStep + 1} / {STEPS.length}</span>
+            <span className="text-xs font-medium text-[var(--color-body)]">{currentStep + 1} / {STEPS.length}</span>
             {currentStep < STEPS.length - 1 ? (
               <Button
                 variant="primary" size="sm"
@@ -183,7 +180,7 @@ const ResumeBuilder = () => {
                 Next
               </Button>
             ) : (
-              <Button variant="success" size="sm" onClick={handleExportPDF} loading={exporting}>
+              <Button variant="primary" size="sm" onClick={handleExportPDF} loading={exporting}>
                 <Download size={14} /> Export PDF
               </Button>
             )}
@@ -191,12 +188,12 @@ const ResumeBuilder = () => {
         </div>
 
         {/* Live Preview Panel */}
-        <div className={`${showPreview ? 'flex' : 'hidden lg:flex'} w-full lg:w-[45%] xl:w-[42%] flex-shrink-0 border-l border-white/8 flex-col`}>
-          <div className="flex items-center justify-between px-4 py-3 border-b border-white/8 flex-shrink-0 gap-2">
+        <div className={`${showPreview ? 'flex' : 'hidden lg:flex'} w-full lg:w-[45%] xl:w-[42%] flex-shrink-0 border-l border-[var(--color-border)] flex-col`}>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] flex-shrink-0 gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <Eye size={14} className="text-blue-400 flex-shrink-0" />
-              <span className="text-sm font-medium text-slate-300 truncate">Live Preview</span>
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-white/6 border border-white/10 text-slate-300">
+              <Eye size={14} className="text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] flex-shrink-0" />
+              <span className="text-sm font-medium text-[var(--color-heading)] truncate">Live Preview</span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-[var(--color-beige)] border border-[var(--color-border)] text-[var(--color-heading)]">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: resumeData.colorScheme || '#2563EB' }} />
                 {activeTemplateName}
               </span>

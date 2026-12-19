@@ -1,4 +1,7 @@
+const { AsyncLocalStorage } = require('async_hooks');
 const { getGeminiClient } = require('../config/gemini');
+
+const aiMetricsStorage = new AsyncLocalStorage();
 
 // List of candidate models to try in order of preference
 const MODEL_CANDIDATES = [
@@ -62,6 +65,16 @@ const generateContent = async (prompt, maxTokens = 1024) => {
           const text = result.response.text();
           if (text && text.trim()) {
             cachedWorkingModel = modelName;
+            const metrics = aiMetricsStorage.getStore();
+            if (metrics) {
+              const usage = result.response.usageMetadata || {};
+              metrics.tokenUsage = {
+                promptTokens: Number(usage.promptTokenCount || 0),
+                completionTokens: Number(usage.candidatesTokenCount || 0),
+                totalTokens: Number(usage.totalTokenCount || 0)
+              };
+              metrics.model = modelName;
+            }
             return text;
           }
         }
@@ -435,3 +448,4 @@ Return ONLY the JSON object, no extra text.`;
 };
 
 module.exports = geminiService;
+module.exports.aiMetricsStorage = aiMetricsStorage;

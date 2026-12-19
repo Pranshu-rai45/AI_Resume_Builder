@@ -21,21 +21,34 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor — handle 401
+// Response interceptor — handle 401, blocked accounts, and maintenance mode
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status;
+    const data = error.response?.data || {};
+    const code = data.code;
+
+    if (status === 401) {
       localStorage.removeItem('token');
-      // Avoid redirect loop on auth pages
-      const authPages = ['/login', '/register', '/forgot-password', '/reset-password'];
-      const isAuthPage = authPages.some(p => window.location.pathname.startsWith(p));
+      const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/admin/login'];
+      const isAuthPage = authPages.some((p) => window.location.pathname.startsWith(p));
       if (!isAuthPage) {
-        window.location.href = '/login';
+        window.location.href = window.location.pathname.startsWith('/admin') ? '/admin/login' : '/login';
       }
+    } else if (status === 403 && code === 'ACCOUNT_BLOCKED') {
+      localStorage.removeItem('token');
+      window.dispatchEvent(new CustomEvent('resumeai:blocked', { detail: { message: data.message } }));
+    } else if (status === 503 && code === 'MAINTENANCE_MODE') {
+      window.dispatchEvent(new CustomEvent('resumeai:maintenance', { detail: { message: data.message } }));
     }
-    const message = error.response?.data?.message || error.message || 'Something went wrong';
-    return Promise.reject(new Error(message));
+
+    const message = data.message || error.message || 'Something went wrong';
+    const err = new Error(message);
+    err.status = status;
+    err.code = code;
+    err.data = data;
+    return Promise.reject(err);
   }
 );
 

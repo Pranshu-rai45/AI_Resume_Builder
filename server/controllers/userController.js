@@ -88,4 +88,27 @@ const deleteAccount = async (req, res, next) => {
   }
 };
 
-module.exports = { getProfile, updateProfile, uploadAvatar, deleteAvatar, deleteAccount };
+// @desc    Lightweight authenticated presence heartbeat (throttled ~45-60s)
+// @route   POST /api/users/heartbeat
+// @access  Private
+const recordHeartbeat = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.isBlocked || req.user.deletedAt || !req.user.isActive) {
+      return res.status(403).json({ success: false, message: 'Account is inactive or blocked.' });
+    }
+
+    const now = new Date();
+    const lastActive = req.user.lastActiveAt ? new Date(req.user.lastActiveAt).getTime() : 0;
+
+    // Avoid unnecessary database writes when called more frequently than 45s
+    if (!lastActive || now.getTime() - lastActive >= 45 * 1000) {
+      await User.updateOne({ _id: req.user._id }, { $set: { lastActiveAt: now } });
+    }
+
+    res.json({ success: true, timestamp: now.toISOString() });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { getProfile, updateProfile, uploadAvatar, deleteAvatar, deleteAccount, recordHeartbeat };

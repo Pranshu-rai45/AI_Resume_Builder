@@ -15,17 +15,37 @@ import AIAssistant from '../pages/AIAssistant';
 import Profile from '../pages/Profile';
 import Settings from '../pages/Settings';
 import ATSChecker from '../pages/ATSChecker';
+import Feedback from '../pages/Feedback';
+
+// Admin Pages
+import AdminLogin from '../pages/Admin/AdminLogin';
 import AdminDashboard from '../pages/Admin/AdminDashboard';
 import AdminUsers from '../pages/Admin/AdminUsers';
 import AdminAnalytics from '../pages/Admin/AdminAnalytics';
+import AdminResumeAnalytics from '../pages/Admin/AdminResumeAnalytics';
+import AdminTemplateAnalytics from '../pages/Admin/AdminTemplateAnalytics';
+import AdminAIUsage from '../pages/Admin/AdminAIUsage';
+import AdminFeedback from '../pages/Admin/AdminFeedback';
+import AdminAnnouncements from '../pages/Admin/AdminAnnouncements';
+import AdminActivityLogs from '../pages/Admin/AdminActivityLogs';
+import AdminSettings from '../pages/Admin/AdminSettings';
+
 import NotFound from '../pages/NotFound';
 import LoadingScreen from '../components/ui/LoadingScreen';
 
 const ProtectedRoute = ({ children, adminOnly = false }) => {
-  const { isAuthenticated, isAdmin, loading } = useAuth();
+  const { isAuthenticated, isAdmin, isAdminVerified, loading } = useAuth();
   if (loading) return <LoadingScreen />;
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (adminOnly && !isAdmin) return <Navigate to="/dashboard" replace />;
+
+  if (!isAuthenticated) {
+    return <Navigate to={adminOnly ? '/admin/login' : '/login'} replace />;
+  }
+
+  if (adminOnly) {
+    if (!isAdmin) return <Navigate to="/dashboard" replace />;
+    if (!isAdminVerified) return <Navigate to="/admin/login" replace />;
+  }
+
   return children;
 };
 
@@ -46,7 +66,7 @@ const AppRouter = () => {
       <Route path="/forgot-password" element={<PublicOnlyRoute><ForgotPassword /></PublicOnlyRoute>} />
       <Route path="/reset-password/:token" element={<PublicOnlyRoute><ResetPassword /></PublicOnlyRoute>} />
 
-      {/* Protected */}
+      {/* Protected User Routes */}
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
       <Route path="/resumes" element={<ProtectedRoute><MyResumes /></ProtectedRoute>} />
       <Route path="/resume/new" element={<ProtectedRoute><ResumeBuilder /></ProtectedRoute>} />
@@ -54,13 +74,23 @@ const AppRouter = () => {
       <Route path="/templates" element={<ProtectedRoute><Templates /></ProtectedRoute>} />
       <Route path="/ai-assistant" element={<ProtectedRoute><AIAssistant /></ProtectedRoute>} />
       <Route path="/ats-checker" element={<ProtectedRoute><ATSChecker /></ProtectedRoute>} />
+      <Route path="/feedback" element={<ProtectedRoute><Feedback /></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
       <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
 
-      {/* Admin */}
+      {/* Admin Authentication & Protected Console Routes */}
+      <Route path="/admin/login" element={<AdminLogin />} />
       <Route path="/admin" element={<ProtectedRoute adminOnly><AdminDashboard /></ProtectedRoute>} />
+      <Route path="/admin/dashboard" element={<ProtectedRoute adminOnly><AdminDashboard /></ProtectedRoute>} />
       <Route path="/admin/users" element={<ProtectedRoute adminOnly><AdminUsers /></ProtectedRoute>} />
       <Route path="/admin/analytics" element={<ProtectedRoute adminOnly><AdminAnalytics /></ProtectedRoute>} />
+      <Route path="/admin/resume-analytics" element={<ProtectedRoute adminOnly><AdminResumeAnalytics /></ProtectedRoute>} />
+      <Route path="/admin/template-analytics" element={<ProtectedRoute adminOnly><AdminTemplateAnalytics /></ProtectedRoute>} />
+      <Route path="/admin/ai-usage" element={<ProtectedRoute adminOnly><AdminAIUsage /></ProtectedRoute>} />
+      <Route path="/admin/feedback" element={<ProtectedRoute adminOnly><AdminFeedback /></ProtectedRoute>} />
+      <Route path="/admin/announcements" element={<ProtectedRoute adminOnly><AdminAnnouncements /></ProtectedRoute>} />
+      <Route path="/admin/activity-logs" element={<ProtectedRoute adminOnly><AdminActivityLogs /></ProtectedRoute>} />
+      <Route path="/admin/settings" element={<ProtectedRoute adminOnly><AdminSettings /></ProtectedRoute>} />
 
       {/* 404 */}
       <Route path="*" element={<NotFound />} />

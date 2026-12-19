@@ -4,15 +4,16 @@ const analyticsSchema = new mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: false,
+    default: null
   },
   event: {
     type: String,
     required: true,
     enum: [
       'resume_created', 'resume_updated', 'resume_deleted', 'resume_downloaded',
-      'ai_used', 'template_changed', 'ats_checked', 'resume_shared',
-      'login', 'register', 'profile_updated'
+      'ai_used', 'ai_failed', 'template_changed', 'ats_checked', 'resume_shared',
+      'login', 'register', 'profile_updated', 'website_visit', 'admin_login'
     ]
   },
   metadata: {
@@ -33,5 +34,6 @@ const analyticsSchema = new mongoose.Schema({
 
 analyticsSchema.index({ user: 1, event: 1, createdAt: -1 });
 analyticsSchema.index({ event: 1, createdAt: -1 });
+analyticsSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model('Analytics', analyticsSchema);

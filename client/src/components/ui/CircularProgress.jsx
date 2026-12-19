@@ -6,10 +6,10 @@ const CircularProgress = ({ value = 0, size = 120, strokeWidth = 10, label = '',
 
   const getColor = (score) => {
     if (color) return color;
-    if (score >= 80) return '#10B981'; // green
-    if (score >= 60) return '#F59E0B'; // amber
-    if (score >= 40) return '#F97316'; // orange
-    return '#EF4444'; // red
+    if (score >= 80) return 'var(--color-success)';
+    if (score >= 60) return 'var(--color-secondary)';
+    if (score >= 40) return 'var(--color-warning)';
+    return 'var(--color-primary)';
   };
 
   const scoreColor = getColor(value);
@@ -22,7 +22,7 @@ const CircularProgress = ({ value = 0, size = 120, strokeWidth = 10, label = '',
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="rgba(255,255,255,0.08)"
+          stroke="var(--color-border)"
           strokeWidth={strokeWidth}
           fill="transparent"
         />
@@ -38,14 +38,13 @@ const CircularProgress = ({ value = 0, size = 120, strokeWidth = 10, label = '',
           strokeDashoffset={offset}
           strokeLinecap="round"
           style={{
-            transition: 'stroke-dashoffset 1.2s ease, stroke 0.5s ease',
-            filter: `drop-shadow(0 0 8px ${scoreColor}60)`
+            transition: 'stroke-dashoffset 1.2s ease, stroke 0.5s ease'
           }}
         />
       </svg>
       <div className="flex flex-col items-center z-10">
         <span className="font-bold" style={{ fontSize: size * 0.22, color: scoreColor }}>{value}</span>
-        {label && <span className="text-xs text-slate-500 mt-0.5">{label}</span>}
+        {label && <span className="text-xs text-[var(--color-body)] mt-0.5">{label}</span>}
       </div>
     </div>
   );

@@ -5,12 +5,12 @@ const Card = ({ children, className = '', hover = true, onClick, glass = false }
     onClick={onClick}
     whileHover={hover ? { y: -4, scale: 1.005 } : undefined}
     className={`
-      rounded-2xl border transition-all duration-300
+      rounded-2xl border border-[var(--color-border)] transition-all duration-300
       ${glass
-        ? 'bg-white/6 backdrop-blur-xl border-white/10'
-        : 'bg-white/4 border-white/8'
+        ? 'bg-[var(--color-surface)]/95 backdrop-blur-xl shadow-[var(--shadow-card)]'
+        : 'bg-[var(--color-surface)] shadow-[var(--shadow-card)]'
       }
-      ${hover ? 'cursor-pointer hover:bg-white/7 hover:border-white/15 hover:shadow-2xl hover:shadow-black/30' : ''}
+      ${hover ? 'cursor-pointer hover:border-[var(--color-secondary)] hover:shadow-[var(--shadow-hover)]' : ''}
       ${className}
     `}
   >

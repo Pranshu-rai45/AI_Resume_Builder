@@ -30,7 +30,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md', className = '' }
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            className="absolute inset-0 bg-[#171314]/70 backdrop-blur-sm"
           />
           {/* Modal */}
           <motion.div
@@ -45,11 +45,11 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md', className = '' }
           >
             {/* Header */}
             {title && (
-              <div className="flex items-center justify-between p-6 border-b border-white/8">
-                <h2 className="text-lg font-semibold text-white">{title}</h2>
+              <div className="flex items-center justify-between p-6 border-b border-[var(--color-border)]">
+                <h2 className="text-lg font-semibold text-[var(--color-heading)]">{title}</h2>
                 <button
                   onClick={onClose}
-                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/8 transition-all"
+                  className="p-2 rounded-xl text-[var(--color-body)] hover:text-[var(--color-primary)] dark:hover:text-[var(--color-secondary-soft)] hover:bg-[var(--color-primary-soft)] transition-all cursor-pointer"
                 >
                   <X size={18} />
                 </button>
@@ -58,7 +58,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md', className = '' }
             {!title && (
               <button
                 onClick={onClose}
-                className="absolute top-4 right-4 z-10 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/8 transition-all"
+                className="absolute top-4 right-4 z-10 p-2 rounded-xl text-[var(--color-body)] hover:text-[var(--color-primary)] dark:hover:text-[var(--color-secondary-soft)] hover:bg-[var(--color-primary-soft)] transition-all cursor-pointer"
               >
                 <X size={18} />
               </button>
