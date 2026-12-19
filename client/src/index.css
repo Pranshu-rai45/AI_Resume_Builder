@@ -115,7 +115,6 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html {
-  scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -125,7 +124,7 @@ body {
   background-color: var(--color-background);
   color: var(--color-body);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 250ms ease, color 250ms ease;
 }
 
@@ -526,6 +525,17 @@ body {
   scrollbar-width: none;
 }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
+
+/* Keep pinned #templates gallery cleanly within laptop viewports below fixed navbar */
+@media (min-width: 768px) and (max-height: 760px) {
+  #templates {
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+  #templates .template-card-entrance {
+    width: 210px !important;
+  }
+}
 
 /* Strict protection for A4 resume document canvas */
 .resume-paper {

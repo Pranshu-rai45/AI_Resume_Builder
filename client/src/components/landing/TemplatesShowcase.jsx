@@ -26,12 +26,18 @@ const TemplatesShowcase = () => {
 
     if (!section || !container || !track) return;
 
-    const getScrollDistance = () =>
+    const getDistance = () =>
       Math.max(0, track.scrollWidth - container.clientWidth);
+
+    const getNavOffset = () => {
+      const nav = document.querySelector('nav');
+      const measured = nav ? Math.round(nav.getBoundingClientRect().height) : 0;
+      return measured > 0 ? Math.min(measured, 88) : (window.innerWidth >= 768 ? 80 : 64);
+    };
 
     const mm = gsap.matchMedia();
 
-    // Desktop & Tablet: Pinned Horizontal ScrollTrigger (when reduced motion is off)
+    // Desktop & Tablet: Pinned Horizontal ScrollTrigger (respecting reduced motion)
     mm.add(
       {
         isDesktop: '(min-width: 1024px) and (prefers-reduced-motion: no-preference)',
@@ -43,7 +49,7 @@ const TemplatesShowcase = () => {
 
         const entranceCards = gsap.utils.toArray('.template-card-entrance', track);
 
-        // 1. Heading entrance animation
+        // 1. Heading entrance animation (separate wrapper, clears transform so no conflict)
         if (heading) {
           gsap.fromTo(
             heading,
@@ -56,14 +62,14 @@ const TemplatesShowcase = () => {
               clearProps: 'transform',
               scrollTrigger: {
                 trigger: section,
-                start: 'top 82%',
+                start: 'top 85%',
                 once: true,
               },
             }
           );
         }
 
-        // 2. Card entrance animation (staggered)
+        // 2. Card entrance animation (on .template-card-entrance wrapper)
         if (entranceCards.length > 0) {
           gsap.fromTo(
             entranceCards,
@@ -78,7 +84,7 @@ const TemplatesShowcase = () => {
               clearProps: 'transform',
               scrollTrigger: {
                 trigger: container,
-                start: 'top 85%',
+                start: 'top 88%',
                 once: true,
               },
             }
@@ -86,51 +92,73 @@ const TemplatesShowcase = () => {
         }
 
         // 3. Pinned Horizontal Scroll + Synchronized Progress Bar
-        const navOffset = 80;
-        const fitsViewport = section.offsetHeight <= window.innerHeight - navOffset;
-        const scrollDistance = getScrollDistance();
+        // Reset x before measuring so scrollWidth/getDistance is exact
+        gsap.set(track, { x: 0 });
+        if (progressBar) gsap.set(progressBar, { scaleX: 0 });
 
-        if (scrollDistance > 0 && fitsViewport) {
-          const tl = gsap.timeline({
+        let horizontalTween = null;
+
+        const initHorizontalScroll = () => {
+          const distance = getDistance();
+          if (horizontalTween || distance <= 0) return;
+
+          horizontalTween = gsap.to(track, {
+            x: () => -getDistance(),
+            ease: 'none',
             scrollTrigger: {
               trigger: section,
-              start: `top ${navOffset}px`,
-              end: () => `+=${getScrollDistance()}`,
+              start: () => {
+                const navH = getNavOffset();
+                return section.offsetHeight <= window.innerHeight - navH
+                  ? `top ${navH}px`
+                  : 'center center';
+              },
+              end: () => `+=${getDistance()}`,
               pin: true,
-              scrub: 0.8,
+              pinSpacing: true,
+              scrub: 0.6,
               anticipatePin: 1,
               invalidateOnRefresh: true,
-              pinSpacing: true,
               markers: false,
+              onUpdate: (self) => {
+                if (progressBar) {
+                  gsap.set(progressBar, { scaleX: self.progress });
+                }
+              },
             },
           });
+        };
 
-          tl.to(
-            track,
-            {
-              x: () => -getScrollDistance(),
-              ease: 'none',
-            },
-            0
-          );
+        initHorizontalScroll();
 
-          if (progressBar) {
-            tl.fromTo(
-              progressBar,
-              { scaleX: 0 },
-              { scaleX: 1, ease: 'none' },
-              0
-            );
-          }
-        } else if (progressBar) {
-          gsap.set(progressBar, { scaleX: 1 });
+        // If dimensions weren't ready on initial pass, re-check once layout settles
+        const observer = typeof ResizeObserver !== 'undefined'
+          ? new ResizeObserver(() => {
+              if (!horizontalTween && getDistance() > 0) {
+                initHorizontalScroll();
+              }
+              ScrollTrigger.refresh();
+            })
+          : null;
+
+        if (observer) {
+          observer.observe(container);
+          observer.observe(track);
         }
+
+        return () => {
+          observer?.disconnect();
+          horizontalTween?.scrollTrigger?.kill();
+          horizontalTween?.kill();
+        };
       }
     );
 
-    // Mobile (<768px): Native touch scroll + snap + subtle entrance
+    // Mobile (<768px): Native touch scroll + CSS snap, vertical scroll untouched
     mm.add('(max-width: 767px) and (prefers-reduced-motion: no-preference)', () => {
+      gsap.set(track, { clearProps: 'transform' });
       const entranceCards = gsap.utils.toArray('.template-card-entrance', track);
+
       if (heading) {
         gsap.fromTo(
           heading,
@@ -141,10 +169,11 @@ const TemplatesShowcase = () => {
             duration: 0.7,
             ease: 'power3.out',
             clearProps: 'transform',
-            scrollTrigger: { trigger: section, start: 'top 85%', once: true },
+            scrollTrigger: { trigger: section, start: 'top 88%', once: true },
           }
         );
       }
+
       if (entranceCards.length > 0) {
         gsap.fromTo(
           entranceCards,
@@ -157,19 +186,19 @@ const TemplatesShowcase = () => {
             stagger: 0.06,
             ease: 'power3.out',
             clearProps: 'transform',
-            scrollTrigger: { trigger: container, start: 'top 88%', once: true },
+            scrollTrigger: { trigger: container, start: 'top 90%', once: true },
           }
         );
       }
     });
 
-    // Reduced motion: ensure visible immediately
+    // Reduced motion preference
     mm.add('(prefers-reduced-motion: reduce)', () => {
       gsap.set([heading, '.template-card-entrance'], { opacity: 1, y: 0, scale: 1 });
+      gsap.set(track, { x: 0 });
       if (progressBar) gsap.set(progressBar, { scaleX: 1 });
     });
 
-    // Refresh ScrollTrigger after fonts & resize
     let rafId = null;
     const scheduleRefresh = () => {
       if (rafId) cancelAnimationFrame(rafId);
@@ -180,22 +209,17 @@ const TemplatesShowcase = () => {
       document.fonts.ready.then(scheduleRefresh);
     }
 
-    const resizeObserver = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(scheduleRefresh)
-      : null;
-    if (resizeObserver) {
-      resizeObserver.observe(container);
-      resizeObserver.observe(track);
-    }
+    const handleLoad = () => scheduleRefresh();
+    window.addEventListener('load', handleLoad);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      resizeObserver?.disconnect();
+      window.removeEventListener('load', handleLoad);
       mm.revert();
     };
   }, { scope: sectionRef });
 
-  // Sync progress bar for mobile touch scrolling without React re-renders
+  // Sync progress bar for mobile native horizontal touch scrolling
   const handleNativeScroll = () => {
     const container = containerRef.current;
     const progressBar = progressRef.current;
@@ -205,7 +229,7 @@ const TemplatesShowcase = () => {
     gsap.set(progressBar, { scaleX: ratio });
   };
 
-  // GSAP card hover animation on dedicated inner hover wrapper (zero React re-renders)
+  // GSAP card hover animation on dedicated inner wrapper
   const handleCardEnter = (e) => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     gsap.to(e.currentTarget, {
@@ -232,28 +256,28 @@ const TemplatesShowcase = () => {
     <section
       id="templates"
       ref={sectionRef}
-      className="app-beige-section py-6 lg:py-8 border-y border-[var(--color-border)] overflow-x-clip"
+      className="app-beige-section py-4 sm:py-5 lg:py-6 border-y border-[var(--color-border)] overflow-x-clip"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Centered Heading */}
-        <div ref={headingRef} className="text-center mb-4 lg:mb-5">
-          <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-[var(--color-surface)] border border-[var(--color-secondary-border)] text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] text-xs font-semibold mb-2.5 shadow-sm">
+        {/* Centered Heading (outside animated horizontal track) */}
+        <div ref={headingRef} className="text-center mb-2.5 lg:mb-3">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[var(--color-surface)] border border-[var(--color-secondary-border)] text-[var(--color-primary)] dark:text-[var(--color-secondary-soft)] text-xs font-semibold mb-1.5 shadow-sm">
             <Sparkles size={13} className="text-[var(--color-secondary)]" />
             Templates
           </div>
-          <h2 className="text-2xl md:text-4xl font-bold text-[var(--color-heading)] mb-1.5">
+          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-[var(--color-heading)] mb-1">
             10 Professional Templates
           </h2>
-          <p className="text-sm md:text-base text-[var(--color-body)] max-w-2xl mx-auto">
+          <p className="text-xs sm:text-sm text-[var(--color-body)] max-w-2xl mx-auto">
             ATS-optimized, color-customizable templates designed to make your resume stand out.
           </p>
         </div>
 
-        {/* Horizontal Gallery Container */}
+        {/* Gallery Viewport */}
         <div
           ref={containerRef}
           onScroll={handleNativeScroll}
-          className="w-full relative overflow-x-auto md:overflow-hidden snap-x md:snap-none snap-mandatory scroll-smooth scrollbar-hide py-3"
+          className="w-full relative overflow-x-auto md:overflow-hidden snap-x md:snap-none snap-mandatory scrollbar-hide py-1.5"
         >
           {/* Single Horizontal Flex Track */}
           <div
@@ -264,7 +288,7 @@ const TemplatesShowcase = () => {
               /* Wrapper 1: Entrance animation */
               <div
                 key={id}
-                className="template-card-entrance flex-shrink-0 w-[76vw] max-w-[264px] sm:w-[244px] md:w-[256px] lg:w-[264px] snap-start"
+                className="template-card-entrance flex-shrink-0 w-[72vw] max-w-[244px] sm:w-[228px] md:w-[240px] lg:w-[244px] xl:w-[258px] snap-start"
               >
                 {/* Wrapper 2: Hover animation */}
                 <Link
@@ -273,10 +297,10 @@ const TemplatesShowcase = () => {
                   onMouseLeave={handleCardLeave}
                   onFocus={handleCardEnter}
                   onBlur={handleCardLeave}
-                  className="template-card-hover block rounded-2xl p-2.5 bg-[var(--color-surface)] border-2 border-[var(--color-border)] hover:border-[#C6A15B] focus-visible:border-[#C6A15B] shadow-[var(--shadow-card)] hover:shadow-[0_14px_32px_rgba(198,161,91,0.25),0_6px_18px_rgba(41,35,33,0.08)] focus-visible:shadow-[0_14px_32px_rgba(198,161,91,0.25)] transition-[border-color,box-shadow] duration-300 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-secondary)]"
+                  className="template-card-hover block rounded-2xl p-2 bg-[var(--color-surface)] border-2 border-[var(--color-border)] hover:border-[#C6A15B] focus-visible:border-[#C6A15B] shadow-[var(--shadow-card)] hover:shadow-[0_14px_32px_rgba(198,161,91,0.25),0_6px_18px_rgba(41,35,33,0.08)] focus-visible:shadow-[0_14px_32px_rgba(198,161,91,0.25)] transition-[border-color,box-shadow] duration-300 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-secondary)]"
                 >
                   {/* Untouched Template Preview */}
-                  <div className="aspect-[3/4] rounded-xl border border-[var(--color-border)] overflow-hidden mb-2 relative">
+                  <div className="aspect-[3/4] rounded-xl border border-[var(--color-border)] overflow-hidden mb-1.5 relative">
                     <TemplateThumbnail templateId={id} color={color} />
                     {badge && (
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--gradient-gold)] text-[#292321] shadow-sm">
@@ -296,8 +320,8 @@ const TemplatesShowcase = () => {
           </div>
         </div>
 
-        {/* Horizontal Scroll Progress Bar */}
-        <div className="mt-4 flex justify-center">
+        {/* Synchronized Horizontal Scroll Progress Bar */}
+        <div className="mt-3 flex justify-center">
           <div
             className="w-[36%] min-w-[180px] max-w-md h-[3px] rounded-full overflow-hidden"
             style={{ backgroundColor: 'var(--color-border)' }}
@@ -316,7 +340,7 @@ const TemplatesShowcase = () => {
         </div>
 
         {/* CTA */}
-        <div className="text-center mt-4">
+        <div className="text-center mt-3">
           <Link to="/register">
             <Button variant="primary" size="md">
               Try All Templates Free
