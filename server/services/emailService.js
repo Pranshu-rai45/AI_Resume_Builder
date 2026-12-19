@@ -48,6 +48,14 @@ const escapeHtml = (str = '') =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+const getSmtpFromAddress = () => {
+  const configured = process.env.EMAIL_FROM || '';
+  if (configured && !configured.toLowerCase().includes('@resend.dev')) {
+    return configured;
+  }
+  return process.env.EMAIL_USER ? `ResumeAI <${process.env.EMAIL_USER}>` : getFromAddress();
+};
+
 const sendEmail = async ({ to, subject, html, text }) => {
   if (customProviderOverride) {
     return customProviderOverride.sendEmail({ to, subject, html, text });
@@ -55,8 +63,9 @@ const sendEmail = async ({ to, subject, html, text }) => {
 
   const from = getFromAddress();
   const plainText = text || html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  let resendFailure = null;
 
-  // Primary: Resend HTTPS API (recommended for Render & cloud hosts where SMTP ports are restricted)
+  // Primary: Resend HTTPS API (recommended for Render & cloud hosts when custom domain is verified)
   if (hasValidResendConfig()) {
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);
@@ -68,32 +77,27 @@ const sendEmail = async ({ to, subject, html, text }) => {
         text: plainText
       });
 
-      if (error) {
-        console.error('❌ Email delivery error (Resend):', error.message || error.name || 'Unknown error');
-        const err = new Error('Email could not be sent. Please try again.');
-        err.statusCode = 502;
-        throw err;
+      if (!error) {
+        if (process.env.NODE_ENV !== 'test') {
+          console.log(`📧 Email sent via Resend: ${data?.id || 'ok'}`);
+        }
+        return { provider: 'resend', id: data?.id };
       }
 
-      if (process.env.NODE_ENV !== 'test') {
-        console.log(`📧 Email sent via Resend: ${data?.id || 'ok'}`);
-      }
-      return { provider: 'resend', id: data?.id };
+      resendFailure = error.message || error.name || 'Unknown error';
+      console.warn('⚠️ Resend delivery warning:', resendFailure);
     } catch (error) {
-      if (error.statusCode) throw error;
-      console.error('❌ Email delivery error (Resend):', error.message);
-      const err = new Error('Email could not be sent. Please try again.');
-      err.statusCode = 502;
-      throw err;
+      resendFailure = error.message || 'Unknown error';
+      console.warn('⚠️ Resend delivery warning:', resendFailure);
     }
   }
 
-  // Fallback: SMTP via Nodemailer when valid non-placeholder credentials are provided
+  // Fallback (or primary when Resend isn't configured): SMTP via Nodemailer
   if (hasValidSmtpConfig()) {
     try {
       const transporter = createTransporter();
       const info = await transporter.sendMail({
-        from,
+        from: getSmtpFromAddress(),
         to,
         subject,
         html,
@@ -109,6 +113,13 @@ const sendEmail = async ({ to, subject, html, text }) => {
       err.statusCode = 502;
       throw err;
     }
+  }
+
+  if (resendFailure) {
+    console.error('❌ Email delivery error (Resend):', resendFailure);
+    const err = new Error('Email could not be sent. Please try again.');
+    err.statusCode = 502;
+    throw err;
   }
 
   console.error('❌ Email configuration error: Neither RESEND_API_KEY nor valid SMTP credentials (EMAIL_USER / EMAIL_PASS) are configured.');

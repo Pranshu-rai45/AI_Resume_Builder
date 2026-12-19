@@ -40,7 +40,7 @@ const Register = () => {
   const [countdown, setCountdown] = useState(0);
   const [resending, setResending] = useState(false);
 
-  const { register, verifyPhoneRegistration } = useAuth();
+  const { register, verifyPhoneRegistration, completeAuth } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -108,6 +108,12 @@ const Register = () => {
       setLoading(true);
       setOtpError('');
       const data = await authService.verifyEmail({ challengeId, otp });
+      if (data?.token && data?.user) {
+        completeAuth(data);
+        toast.success('Email verified & account created! Welcome to ResumeAI!');
+        navigate('/dashboard');
+        return;
+      }
       setChallengeId(data.challengeId);
       setMaskedDestination(data.maskedDestination);
       setCountdown(data.resendAfterSeconds || 60);

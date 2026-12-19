@@ -8,6 +8,7 @@ const { sendTokenResponse, generateMfaChallengeToken } = require('../utils/gener
 const { getWebsiteSettings } = require('../middleware/maintenance');
 const emailService = require('../services/emailService');
 const otpService = require('../services/otpService');
+const smsService = require('../services/smsService');
 const {
   normalizeEmail,
   isValidEmail,
@@ -102,15 +103,21 @@ const register = async (req, res, next) => {
       expiresAt
     });
 
-    const challenge = await otpService.issueChallenge({
-      pendingRegistrationId: pending._id,
-      destination: normalizedEmail,
-      channel: 'email',
-      purpose: 'REGISTER_EMAIL',
-      name: cleanName,
-      requestIp: req.ip,
-      ignoreCooldown: false
-    });
+    let challenge;
+    try {
+      challenge = await otpService.issueChallenge({
+        pendingRegistrationId: pending._id,
+        destination: normalizedEmail,
+        channel: 'email',
+        purpose: 'REGISTER_EMAIL',
+        name: cleanName,
+        requestIp: req.ip,
+        ignoreCooldown: false
+      });
+    } catch (issueErr) {
+      await PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {});
+      throw issueErr;
+    }
 
     res.status(201).json({
       success: true,
@@ -128,7 +135,48 @@ const register = async (req, res, next) => {
   }
 };
 
-// @desc    Step 2 of Registration: Verify Email OTP, then send SMS OTP to Mobile Number
+const activatePendingUser = async (pending, res, { phoneVerified = false } = {}) => {
+  const now = new Date();
+  let user;
+  try {
+    user = await User.create({
+      name: pending.name,
+      email: pending.email,
+      phone: pending.phone,
+      password: pending.passwordHash,
+      isVerified: true,
+      isEmailVerified: true,
+      isPhoneVerified: phoneVerified,
+      emailVerifiedAt: pending.emailVerifiedAt || now,
+      phoneVerifiedAt: phoneVerified ? now : null,
+      accountStatus: 'active',
+      isActive: true,
+      tokenVersion: 0
+    });
+  } catch (createErr) {
+    if (createErr.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with this email or mobile number already exists.'
+      });
+    }
+    throw createErr;
+  }
+
+  await Promise.all([
+    PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {}),
+    VerificationChallenge.deleteMany({ pendingRegistrationId: pending._id }).catch(() => {})
+  ]);
+
+  trackEvent(user._id, 'register', { email: user.email });
+  emailService.sendWelcomeEmail(user.email, user.name).catch((err) => {
+    console.error('Welcome email failed:', err.message);
+  });
+
+  return sendTokenResponse(user, 201, res);
+};
+
+// @desc    Step 2 of Registration: Verify Email OTP, then send SMS OTP (or activate if SMS provider not configured)
 // @route   POST /api/auth/verify-email
 // @access  Public
 const verifyEmailOtp = async (req, res, next) => {
@@ -149,10 +197,15 @@ const verifyEmailOtp = async (req, res, next) => {
       { _id: challenge.pendingRegistrationId, expiresAt: { $gt: new Date() } },
       { $set: { isEmailVerified: true, emailVerifiedAt: new Date() } },
       { new: true }
-    );
+    ).select('+passwordHash');
 
     if (!pending) {
       return res.status(400).json({ success: false, message: 'Registration session has expired. Please register again.' });
+    }
+
+    // If no SMS provider is configured on the server, activate account after verified Email OTP (leaving isPhoneVerified=false honestly)
+    if (!smsService.getSmsProviderMode()) {
+      return activatePendingUser(pending, res, { phoneVerified: false });
     }
 
     // Automatically initiate mobile OTP once email is verified
@@ -261,46 +314,7 @@ const verifyPhoneOtp = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Email verification must be completed before activating your account.' });
     }
 
-    const now = new Date();
-
-    let user;
-    try {
-      user = await User.create({
-        name: pending.name,
-        email: pending.email,
-        phone: pending.phone,
-        password: pending.passwordHash,
-        isVerified: true,
-        isEmailVerified: true,
-        isPhoneVerified: true,
-        emailVerifiedAt: pending.emailVerifiedAt || now,
-        phoneVerifiedAt: now,
-        accountStatus: 'active',
-        isActive: true,
-        tokenVersion: 0
-      });
-    } catch (createErr) {
-      if (createErr.code === 11000) {
-        return res.status(409).json({
-          success: false,
-          message: 'An account with this email or mobile number already exists.'
-        });
-      }
-      throw createErr;
-    }
-
-    // Clean up temporary registration and any leftover challenges
-    await Promise.all([
-      PendingRegistration.deleteOne({ _id: pending._id }).catch(() => {}),
-      VerificationChallenge.deleteMany({ pendingRegistrationId: pending._id }).catch(() => {})
-    ]);
-
-    trackEvent(user._id, 'register', { email: user.email });
-    emailService.sendWelcomeEmail(user.email, user.name).catch((err) => {
-      console.error('Welcome email failed:', err.message);
-    });
-
-    sendTokenResponse(user, 201, res);
+    return activatePendingUser(pending, res, { phoneVerified: true });
   } catch (error) {
     next(error);
   }

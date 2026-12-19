@@ -549,4 +549,45 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     });
     assert.equal(smsFailRes.statusCode, 502);
   });
+
+  // 24: Email OTP activation when SMS provider is not configured
+  it('24: activates account via verified Email OTP when no SMS provider is configured without falsifying phone verification', async () => {
+    const origGetSmsMode = smsService.getSmsProviderMode;
+    smsService.getSmsProviderMode = () => null;
+    try {
+      const regRes = await invokeController(authController.register, {
+        body: {
+          name: 'Email Only User',
+          email: 'emailonly@example.com',
+          phone: '9876543218',
+          countryCode: 'IN',
+          password: 'Password@123',
+          confirmPassword: 'Password@123'
+        }
+      });
+      assert.equal(regRes.statusCode, 201);
+      assert.equal(sentEmails.length, 1);
+
+      const verifyRes = await invokeController(authController.verifyEmailOtp, {
+        body: { challengeId: regRes.body.challengeId, otp: sentEmails[0].otp }
+      });
+      assert.equal(verifyRes.statusCode, 201);
+      assert.ok(verifyRes.body.token);
+      assert.equal(verifyRes.body.user.isEmailVerified, true);
+      assert.equal(verifyRes.body.user.isPhoneVerified, false);
+
+      // Email login succeeds; unverified phone login remains rejected
+      const emailLogin = await invokeController(authController.login, {
+        body: { identifier: 'emailonly@example.com', password: 'Password@123' }
+      });
+      assert.equal(emailLogin.statusCode, 200);
+
+      const phoneLogin = await invokeController(authController.login, {
+        body: { identifier: '9876543218', countryCode: 'IN', password: 'Password@123' }
+      });
+      assert.equal(phoneLogin.statusCode, 401);
+    } finally {
+      smsService.getSmsProviderMode = origGetSmsMode;
+    }
+  });
 });
