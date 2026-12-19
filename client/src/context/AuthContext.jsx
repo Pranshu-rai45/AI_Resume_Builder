@@ -167,8 +167,8 @@ export const AuthProvider = ({ children }) => {
     return data;
   }, [completeAuth]);
 
-  const verifyPhoneRegistration = useCallback(async (payload) => {
-    const data = await authService.verifyPhone(payload);
+  const verifyEmailRegistration = useCallback(async (payload) => {
+    const data = await authService.verifyEmail(payload);
     return completeAuth(data);
   }, [completeAuth]);
 
@@ -205,7 +205,7 @@ export const AuthProvider = ({ children }) => {
       refreshPlatformStatus,
       login,
       register,
-      verifyPhoneRegistration,
+      verifyEmailRegistration,
       completeAuth,
       adminLogin,
       adminSetupMfa,

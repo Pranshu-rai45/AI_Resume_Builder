@@ -8,7 +8,6 @@ const { sendTokenResponse, generateMfaChallengeToken } = require('../utils/gener
 const { getWebsiteSettings } = require('../middleware/maintenance');
 const emailService = require('../services/emailService');
 const otpService = require('../services/otpService');
-const smsService = require('../services/smsService');
 const {
   normalizeEmail,
   isValidEmail,
@@ -59,11 +58,14 @@ const register = async (req, res, next) => {
     }
     const normalizedEmail = normalizeEmail(email);
 
-    const phoneCheck = validateAndNormalizePhone(phone, countryCode || 'IN');
-    if (!phoneCheck.valid) {
-      return res.status(400).json({ success: false, message: phoneCheck.error });
+    let normalizedPhone;
+    if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
+      const phoneCheck = validateAndNormalizePhone(phone, countryCode || 'IN');
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ success: false, message: phoneCheck.error });
+      }
+      normalizedPhone = phoneCheck.e164;
     }
-    const normalizedPhone = phoneCheck.e164;
 
     if (!password || String(password).length < 8) {
       return res.status(400).json({ success: false, message: 'Password must be at least 8 characters.' });
@@ -72,34 +74,33 @@ const register = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Passwords do not match.' });
     }
 
-    // Check existing activated users for duplicate email or phone
-    const [existingEmailUser, existingPhoneUser] = await Promise.all([
-      User.findOne({ email: normalizedEmail }).select('_id').lean(),
-      User.findOne({ phone: normalizedPhone }).select('_id').lean()
-    ]);
-
+    // Check existing activated users for duplicate email or optional phone
+    const existingEmailUser = await User.findOne({ email: normalizedEmail }).select('_id').lean();
     if (existingEmailUser) {
       return res.status(409).json({ success: false, message: 'An account with this email already exists.' });
     }
-    if (existingPhoneUser) {
-      return res.status(409).json({ success: false, message: 'An account with this mobile number already exists.' });
+
+    if (normalizedPhone) {
+      const existingPhoneUser = await User.findOne({ phone: normalizedPhone }).select('_id').lean();
+      if (existingPhoneUser) {
+        return res.status(409).json({ success: false, message: 'An account with this mobile number already exists.' });
+      }
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
 
-    // Clean up any stale unactivated pending registrations for same email or phone
-    await PendingRegistration.deleteMany({
-      $or: [{ email: normalizedEmail }, { phone: normalizedPhone }]
-    });
+    // Clean up any stale unactivated pending registrations for same email or optional phone
+    const cleanupOr = [{ email: normalizedEmail }];
+    if (normalizedPhone) cleanupOr.push({ phone: normalizedPhone });
+    await PendingRegistration.deleteMany({ $or: cleanupOr });
 
     const pending = await PendingRegistration.create({
       name: cleanName,
       email: normalizedEmail,
-      phone: normalizedPhone,
+      ...(normalizedPhone ? { phone: normalizedPhone } : {}),
       passwordHash,
       isEmailVerified: false,
-      isPhoneVerified: false,
       expiresAt
     });
 
@@ -135,20 +136,20 @@ const register = async (req, res, next) => {
   }
 };
 
-const activatePendingUser = async (pending, res, { phoneVerified = false } = {}) => {
+const activatePendingUser = async (pending, res) => {
   const now = new Date();
   let user;
   try {
     user = await User.create({
       name: pending.name,
       email: pending.email,
-      phone: pending.phone,
+      ...(pending.phone ? { phone: pending.phone } : {}),
       password: pending.passwordHash,
       isVerified: true,
       isEmailVerified: true,
-      isPhoneVerified: phoneVerified,
+      isPhoneVerified: false,
       emailVerifiedAt: pending.emailVerifiedAt || now,
-      phoneVerifiedAt: phoneVerified ? now : null,
+      phoneVerifiedAt: null,
       accountStatus: 'active',
       isActive: true,
       tokenVersion: 0
@@ -176,7 +177,7 @@ const activatePendingUser = async (pending, res, { phoneVerified = false } = {})
   return sendTokenResponse(user, 201, res);
 };
 
-// @desc    Step 2 of Registration: Verify Email OTP, then send SMS OTP (or activate if SMS provider not configured)
+// @desc    Step 2 of Registration: Verify Email OTP, activate User account, and issue JWT
 // @route   POST /api/auth/verify-email
 // @access  Public
 const verifyEmailOtp = async (req, res, next) => {
@@ -203,118 +204,7 @@ const verifyEmailOtp = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Registration session has expired. Please register again.' });
     }
 
-    // If no SMS provider is configured on the server, activate account after verified Email OTP (leaving isPhoneVerified=false honestly)
-    if (!smsService.getSmsProviderMode()) {
-      return activatePendingUser(pending, res, { phoneVerified: false });
-    }
-
-    // Automatically initiate mobile OTP once email is verified
-    const phoneChallenge = await otpService.issueChallenge({
-      pendingRegistrationId: pending._id,
-      destination: pending.phone,
-      channel: 'sms',
-      purpose: 'REGISTER_PHONE',
-      name: pending.name,
-      requestIp: req.ip,
-      ignoreCooldown: true
-    });
-
-    res.json({
-      success: true,
-      message: 'Email verified! Verification code sent to your mobile number.',
-      emailVerified: true,
-      pendingRegistrationId: pending._id,
-      challengeId: phoneChallenge.challengeId,
-      maskedDestination: maskDestination(pending.phone, 'sms'),
-      channel: 'sms',
-      purpose: 'REGISTER_PHONE',
-      expiresInSeconds: phoneChallenge.expiresInSeconds,
-      resendAfterSeconds: phoneChallenge.resendAfterSeconds
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// @desc    Send SMS OTP for an email-verified pending registration (or authenticated user changing phone)
-// @route   POST /api/auth/send-phone-otp
-// @access  Public (bound to verified pendingRegistrationId)
-const sendPhoneOtp = async (req, res, next) => {
-  try {
-    const { pendingRegistrationId } = req.body;
-    if (!pendingRegistrationId) {
-      return res.status(400).json({ success: false, message: 'Pending registration ID is required.' });
-    }
-
-    const pending = await PendingRegistration.findOne({
-      _id: pendingRegistrationId,
-      expiresAt: { $gt: new Date() }
-    });
-
-    if (!pending) {
-      return res.status(400).json({ success: false, message: 'Registration session has expired. Please register again.' });
-    }
-
-    if (!pending.isEmailVerified) {
-      return res.status(403).json({ success: false, message: 'Please verify your email address first.' });
-    }
-
-    const phoneChallenge = await otpService.issueChallenge({
-      pendingRegistrationId: pending._id,
-      destination: pending.phone,
-      channel: 'sms',
-      purpose: 'REGISTER_PHONE',
-      name: pending.name,
-      requestIp: req.ip
-    });
-
-    res.json({
-      success: true,
-      message: 'Verification code sent to your mobile number.',
-      pendingRegistrationId: pending._id,
-      challengeId: phoneChallenge.challengeId,
-      maskedDestination: maskDestination(pending.phone, 'sms'),
-      channel: 'sms',
-      purpose: 'REGISTER_PHONE',
-      expiresInSeconds: phoneChallenge.expiresInSeconds,
-      resendAfterSeconds: phoneChallenge.resendAfterSeconds
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// @desc    Step 3 of Registration: Verify Mobile OTP, activate User account, issue JWT
-// @route   POST /api/auth/verify-phone
-// @access  Public
-const verifyPhoneOtp = async (req, res, next) => {
-  try {
-    const { challengeId, otp } = req.body;
-
-    const { challenge } = await otpService.verifyChallenge({
-      challengeId,
-      otp,
-      expectedPurpose: 'REGISTER_PHONE'
-    });
-
-    if (!challenge.pendingRegistrationId) {
-      return res.status(400).json({ success: false, message: 'Registration session not found. Please register again.' });
-    }
-
-    const pending = await PendingRegistration.findOne({
-      _id: challenge.pendingRegistrationId,
-      expiresAt: { $gt: new Date() }
-    }).select('+passwordHash');
-
-    if (!pending) {
-      return res.status(400).json({ success: false, message: 'Registration session has expired. Please register again.' });
-    }
-
-    if (!pending.isEmailVerified) {
-      return res.status(403).json({ success: false, message: 'Email verification must be completed before activating your account.' });
-    }
-
-    return activatePendingUser(pending, res, { phoneVerified: true });
+    return activatePendingUser(pending, res);
   } catch (error) {
     next(error);
   }
@@ -355,9 +245,6 @@ const resendOtp = async (req, res, next) => {
       }).lean();
       if (!pending) {
         return res.status(400).json({ success: false, message: 'Registration session expired. Please register again.' });
-      }
-      if (purpose === 'REGISTER_PHONE' && !pending.isEmailVerified) {
-        return res.status(403).json({ success: false, message: 'Please verify your email address first.' });
       }
       name = pending.name;
     } else if (prev.userId) {
@@ -487,28 +374,20 @@ const logout = (req, res) => {
   res.json({ success: true, message: 'Logged out successfully.' });
 };
 
-// @desc    Step 1 of Password Recovery: Send OTP to verified email or mobile (anti-enumeration)
+// @desc    Step 1 of Password Recovery: Send Email OTP to verified email (anti-enumeration)
 // @route   POST /api/auth/forgot-password
 // @access  Public
 const forgotPassword = async (req, res, next) => {
   const startedAt = Date.now();
   try {
     const rawIdentifier = req.body.identifier ?? req.body.email;
-    const { countryCode = 'IN' } = req.body;
-
-    const parsed = parseIdentifier(String(rawIdentifier || ''), countryCode);
-    if (!parsed.valid) {
-      return res.status(400).json({ success: false, message: parsed.error });
+    if (!isValidEmail(rawIdentifier)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid registered email address.' });
     }
 
-    const channel = parsed.type === 'email' ? 'email' : 'sms';
-    const masked = maskDestination(parsed.normalized, channel);
-
-    const query = parsed.type === 'email'
-      ? { email: parsed.normalized }
-      : { phone: parsed.normalized };
-
-    const user = await User.findOne(query).lean();
+    const normalizedEmail = normalizeEmail(rawIdentifier);
+    const masked = maskDestination(normalizedEmail, 'email');
+    const user = await User.findOne({ email: normalizedEmail }).lean();
 
     const isEligible = Boolean(
       user &&
@@ -516,19 +395,17 @@ const forgotPassword = async (req, res, next) => {
       user.isActive &&
       user.accountStatus !== 'suspended' &&
       user.accountStatus !== 'pending' &&
-      ((parsed.type === 'email' && user.isEmailVerified) ||
-        (parsed.type === 'phone' && user.isPhoneVerified))
+      user.isEmailVerified
     );
 
     let challengeId = uuidv4(); // Decoy challengeId when account is ineligible/absent
     let resendAfterSeconds = 60;
 
     if (isEligible) {
-      const destination = parsed.type === 'email' ? user.email : user.phone;
       const challenge = await otpService.issueChallenge({
         userId: user._id,
-        destination,
-        channel,
+        destination: user.email,
+        channel: 'email',
         purpose: 'RESET_PASSWORD',
         name: user.name,
         requestIp: req.ip
@@ -544,12 +421,11 @@ const forgotPassword = async (req, res, next) => {
       message: GENERIC_RECOVERY_MESSAGE,
       challengeId,
       maskedDestination: masked,
-      channel,
+      channel: 'email',
       purpose: 'RESET_PASSWORD',
       resendAfterSeconds
     });
   } catch (error) {
-    // Only propagate explicit rate limit / provider config/delivery errors; keep enumeration safe
     next(error);
   }
 };
@@ -671,8 +547,6 @@ const changePassword = async (req, res, next) => {
 module.exports = {
   register,
   verifyEmailOtp,
-  sendPhoneOtp,
-  verifyPhoneOtp,
   resendOtp,
   login,
   getMe,

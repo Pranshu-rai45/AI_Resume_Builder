@@ -15,8 +15,8 @@ const pendingRegistrationSchema = new mongoose.Schema({
   },
   phone: {
     type: String,
-    required: true,
-    trim: true
+    trim: true,
+    default: undefined
   },
   passwordHash: {
     type: String,
@@ -49,7 +49,7 @@ const pendingRegistrationSchema = new mongoose.Schema({
 });
 
 pendingRegistrationSchema.index({ email: 1 });
-pendingRegistrationSchema.index({ phone: 1 });
+pendingRegistrationSchema.index({ phone: 1 }, { sparse: true });
 pendingRegistrationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model('PendingRegistration', pendingRegistrationSchema);

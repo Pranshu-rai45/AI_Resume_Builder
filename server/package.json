@@ -30,7 +30,6 @@
     "nodemailer": "^6.9.14",
     "qrcode": "^1.5.4",
     "resend": "^6.50.0",
-    "twilio": "^6.4.1",
     "uuid": "^10.0.0"
   },
   "devDependencies": {

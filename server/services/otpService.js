@@ -2,7 +2,6 @@ const { v4: uuidv4 } = require('uuid');
 const VerificationChallenge = require('../models/VerificationChallenge');
 const OtpSendLog = require('../models/OtpSendLog');
 const emailService = require('./emailService');
-const smsService = require('./smsService');
 const {
   generateSixDigitOtp,
   computeOtpDigest,
@@ -14,11 +13,9 @@ const {
 
 const PURPOSE_LABELS = {
   REGISTER_EMAIL: 'email registration',
-  REGISTER_PHONE: 'mobile registration',
   RESET_PASSWORD: 'password reset',
   ADMIN_RESET_PASSWORD: 'administrator password reset',
   CHANGE_EMAIL: 'email update',
-  CHANGE_PHONE: 'mobile update',
   ADMIN_VERIFY_EMAIL: 'administrator email verification'
 };
 
@@ -98,37 +95,21 @@ const issueChallenge = async ({
     { $set: { consumedAt: now } }
   );
 
-  let providerMode = 'hmac';
-  let otp = null;
-  let otpDigest = null;
-
-  if (channel === 'email') {
-    otp = generateSixDigitOtp();
-    otpDigest = computeOtpDigest({ otp, challengeId, destination, purpose });
-  } else if (channel === 'sms') {
-    const mode = smsService.getSmsProviderMode();
-    if (!mode) {
-      throw createAppError('SMS verification service is not configured on the server.', 503);
-    }
-    providerMode = mode;
-    if (providerMode === 'hmac') {
-      otp = generateSixDigitOtp();
-      otpDigest = computeOtpDigest({ otp, challengeId, destination, purpose });
-    } else {
-      otpDigest = 'MANAGED_BY_TWILIO_VERIFY';
-    }
-  } else {
-    throw createAppError('Unsupported verification channel.', 400);
+  if (channel !== 'email') {
+    throw createAppError('Unsupported verification channel. Only email verification is supported.', 400);
   }
+
+  const otp = generateSixDigitOtp();
+  const otpDigest = computeOtpDigest({ otp, challengeId, destination, purpose });
 
   const challenge = await VerificationChallenge.create({
     challengeId,
     userId,
     pendingRegistrationId,
     destination,
-    channel,
+    channel: 'email',
     purpose,
-    providerMode,
+    providerMode: 'hmac',
     otpDigest,
     expiresAt,
     attempts: 0,
@@ -145,17 +126,13 @@ const issueChallenge = async ({
   });
 
   try {
-    if (channel === 'email') {
-      await emailService.sendOtpEmail({
-        to: destination,
-        name,
-        otp,
-        purposeLabel: PURPOSE_LABELS[purpose] || 'account verification',
-        expiryMinutes
-      });
-    } else {
-      await smsService.sendSmsOtp({ phone: destination, otp });
-    }
+    await emailService.sendOtpEmail({
+      to: destination,
+      name,
+      otp,
+      purposeLabel: PURPOSE_LABELS[purpose] || 'account verification',
+      expiryMinutes
+    });
   } catch (deliveryError) {
     // Roll back challenge & send log on provider failure so user isn't penalized
     await Promise.all([
@@ -226,18 +203,13 @@ const verifyChallenge = async ({ challengeId, otp, expectedPurpose }) => {
     throw createAppError('Verification code is expired, exhausted, or already used.', 400);
   }
 
-  let isMatch = false;
-  if (locked.providerMode === 'twilio_verify') {
-    isMatch = await smsService.verifyTwilioSmsOtp({ phone: locked.destination, otp: cleanOtp });
-  } else {
-    isMatch = verifyOtpDigest({
-      otp: cleanOtp,
-      challengeId: locked.challengeId,
-      destination: locked.destination,
-      purpose: locked.purpose,
-      storedDigest: locked.otpDigest
-    });
-  }
+  const isMatch = verifyOtpDigest({
+    otp: cleanOtp,
+    challengeId: locked.challengeId,
+    destination: locked.destination,
+    purpose: locked.purpose,
+    storedDigest: locked.otpDigest
+  });
 
   if (!isMatch) {
     const remaining = Math.max(0, locked.maxAttempts - locked.attempts);

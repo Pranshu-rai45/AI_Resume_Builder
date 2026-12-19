@@ -2,11 +2,9 @@ const mongoose = require('mongoose');
 
 const VERIFICATION_PURPOSES = [
   'REGISTER_EMAIL',
-  'REGISTER_PHONE',
   'RESET_PASSWORD',
   'ADMIN_RESET_PASSWORD',
   'CHANGE_EMAIL',
-  'CHANGE_PHONE',
   'ADMIN_VERIFY_EMAIL'
 ];
 
@@ -33,7 +31,8 @@ const verificationChallengeSchema = new mongoose.Schema({
   },
   channel: {
     type: String,
-    enum: ['email', 'sms'],
+    enum: ['email'],
+    default: 'email',
     required: true
   },
   purpose: {
@@ -43,7 +42,7 @@ const verificationChallengeSchema = new mongoose.Schema({
   },
   providerMode: {
     type: String,
-    enum: ['hmac', 'twilio_verify'],
+    enum: ['hmac'],
     default: 'hmac'
   },
   otpDigest: {

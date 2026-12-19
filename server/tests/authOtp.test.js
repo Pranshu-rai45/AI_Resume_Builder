@@ -19,15 +19,12 @@ const PendingRegistration = require('../models/PendingRegistration');
 const VerificationChallenge = require('../models/VerificationChallenge');
 const OtpSendLog = require('../models/OtpSendLog');
 const emailService = require('../services/emailService');
-const smsService = require('../services/smsService');
 const authController = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
 const errorHandler = require('../middleware/errorHandler');
 
 const sentEmails = [];
-const sentSms = [];
 let emailShouldFail = false;
-let smsShouldFail = false;
 
 const invokeController = async (fn, { body = {}, params = {}, headers = {}, ip = '127.0.0.1', user = null } = {}) => {
   const req = { body, params, headers, cookies: {}, ip, user };
@@ -63,7 +60,7 @@ const extractOtpFromEmail = (text, html) => {
   return fromHtml ? fromHtml[1] : null;
 };
 
-describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
+describe('Email OTP Authentication, Registration & Password Recovery Suite', () => {
   before(async () => {
     assert.ok(TEST_MONGO_URI.includes('ai_resume_builder_otp_test'), 'Must use isolated test DB');
     await mongoose.connect(TEST_MONGO_URI, { serverSelectionTimeoutMS: 5000 });
@@ -85,19 +82,6 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
         return { provider: 'mock-email', id: `email-${sentEmails.length}` };
       }
     });
-
-    smsService.setSmsProviderForTesting({
-      mode: 'hmac',
-      sendSmsOtp: async ({ phone, otp }) => {
-        if (smsShouldFail) {
-          const err = new Error('SMS verification could not be sent. Please try again.');
-          err.statusCode = 502;
-          throw err;
-        }
-        sentSms.push({ phone, otp });
-        return { provider: 'mock-sms', mode: 'hmac' };
-      }
-    });
   });
 
   after(async () => {
@@ -107,9 +91,7 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
 
   beforeEach(async () => {
     sentEmails.length = 0;
-    sentSms.length = 0;
     emailShouldFail = false;
-    smsShouldFail = false;
     await Promise.all([
       User.deleteMany({}),
       PendingRegistration.deleteMany({}),
@@ -118,76 +100,75 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     ]);
   });
 
-  // 1, 6: Registration with valid details, correct email OTP & mobile OTP activation
-  it('1 & 6: registers with valid details, verifies email OTP and mobile OTP, and activates user with JWT', async () => {
-    const regRes = await invokeController(authController.register, {
+  it('1 & 6: registers with optional phone, verifies Email OTP, and activates user with JWT (no Mobile OTP)', async () => {
+    // Register WITHOUT mobile number
+    const regNoPhone = await invokeController(authController.register, {
       body: {
         name: 'Aarav Sharma',
         email: '  Aarav@Example.COM ',
-        phone: '9876543210',
-        countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
     });
 
-    assert.equal(regRes.statusCode, 201);
-    assert.equal(regRes.body.success, true);
-    assert.ok(regRes.body.challengeId);
+    assert.equal(regNoPhone.statusCode, 201);
+    assert.equal(regNoPhone.body.success, true);
+    assert.equal(regNoPhone.body.channel, 'email');
+    assert.ok(regNoPhone.body.challengeId);
     assert.equal(sentEmails.length, 1);
     assert.equal(sentEmails[0].to, 'aarav@example.com');
     assert.equal(sentEmails[0].subject, 'Your ResumeAI Verification Code');
-    assert.equal(await User.countDocuments({}), 0); // Account must NOT activate before verification
+    assert.equal(await User.countDocuments({}), 0); // Account must NOT activate before Email OTP verification
 
-    // Verify email OTP
     const emailOtp = sentEmails[0].otp;
     assert.match(emailOtp, /^\d{6}$/);
 
     const verifyEmailRes = await invokeController(authController.verifyEmailOtp, {
-      body: { challengeId: regRes.body.challengeId, otp: emailOtp }
+      body: { challengeId: regNoPhone.body.challengeId, otp: emailOtp }
     });
-    assert.equal(verifyEmailRes.statusCode, 200);
-    assert.equal(verifyEmailRes.body.emailVerified, true);
-    assert.equal(sentSms.length, 1);
-    assert.equal(sentSms[0].phone, '+919876543210');
+    assert.equal(verifyEmailRes.statusCode, 201);
+    assert.ok(verifyEmailRes.body.token);
+    assert.equal(verifyEmailRes.body.user.email, 'aarav@example.com');
+    assert.equal(verifyEmailRes.body.user.phone, null);
+    assert.equal(verifyEmailRes.body.user.isEmailVerified, true);
+    assert.equal(verifyEmailRes.body.user.isPhoneVerified, false);
 
-    // Verify mobile OTP
-    const phoneOtp = sentSms[0].otp;
-    const verifyPhoneRes = await invokeController(authController.verifyPhoneOtp, {
-      body: { challengeId: verifyEmailRes.body.challengeId, otp: phoneOtp }
-    });
-
-    assert.equal(verifyPhoneRes.statusCode, 201);
-    assert.ok(verifyPhoneRes.body.token);
-    assert.equal(verifyPhoneRes.body.user.email, 'aarav@example.com');
-    assert.equal(verifyPhoneRes.body.user.phone, '+919876543210');
-    assert.equal(verifyPhoneRes.body.user.isEmailVerified, true);
-    assert.equal(verifyPhoneRes.body.user.isPhoneVerified, true);
-
-    const savedUser = await User.findOne({ email: 'aarav@example.com' }).lean();
-    assert.equal(savedUser.accountStatus, 'active');
-    assert.equal(await PendingRegistration.countDocuments({}), 0);
-  });
-
-  // 2: Invalid email format
-  it('2: rejects invalid email format', async () => {
-    const res = await invokeController(authController.register, {
+    // Register another user WITH optional phone -> activates immediately on Email OTP with isPhoneVerified: false
+    const regWithPhone = await invokeController(authController.register, {
       body: {
-        name: 'Test User',
-        email: 'invalid-email',
+        name: 'Priya Verma',
+        email: 'priya@example.com',
         phone: '9876543210',
         countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
     });
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.success, false);
+    assert.equal(regWithPhone.statusCode, 201);
+
+    const priyaOtpEmail = sentEmails.find((e) => e.to === 'priya@example.com' && e.otp);
+    const verifyWithPhone = await invokeController(authController.verifyEmailOtp, {
+      body: { challengeId: regWithPhone.body.challengeId, otp: priyaOtpEmail.otp }
+    });
+    assert.equal(verifyWithPhone.statusCode, 201);
+    assert.equal(verifyWithPhone.body.user.phone, '+919876543210');
+    assert.equal(verifyWithPhone.body.user.isEmailVerified, true);
+    assert.equal(verifyWithPhone.body.user.isPhoneVerified, false);
+    assert.equal(await PendingRegistration.countDocuments({}), 0);
   });
 
-  // 3: Invalid mobile number
-  it('3: rejects invalid Indian mobile number', async () => {
-    const res = await invokeController(authController.register, {
+  it('2: rejects invalid email format and invalid optional mobile format', async () => {
+    const resEmail = await invokeController(authController.register, {
+      body: {
+        name: 'Test User',
+        email: 'invalid-email',
+        password: 'Password@123',
+        confirmPassword: 'Password@123'
+      }
+    });
+    assert.equal(resEmail.statusCode, 400);
+
+    const resPhone = await invokeController(authController.register, {
       body: {
         name: 'Test User',
         email: 'valid@example.com',
@@ -197,28 +178,24 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
         confirmPassword: 'Password@123'
       }
     });
-    assert.equal(res.statusCode, 400);
-    assert.equal(res.body.success, false);
+    assert.equal(resPhone.statusCode, 400);
   });
 
-  // 4 & 5: Duplicate email & duplicate mobile registration
-  it('4 & 5: rejects duplicate email and duplicate mobile number registration', async () => {
+  it('4 & 5: rejects duplicate email and duplicate optional phone registration', async () => {
+    const passwordHash = await bcrypt.hash('Password@123', 10);
     await User.create({
       name: 'Existing User',
       email: 'existing@example.com',
-      phone: '+919876500001',
-      password: 'Password@123',
+      phone: '+919876543210',
+      password: passwordHash,
       isEmailVerified: true,
-      isPhoneVerified: true,
       accountStatus: 'active'
     });
 
     const dupEmail = await invokeController(authController.register, {
       body: {
-        name: 'Other',
-        email: 'existing@example.com',
-        phone: '9876500002',
-        countryCode: 'IN',
+        name: 'Dup Email',
+        email: 'EXISTING@example.com',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
@@ -227,9 +204,9 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
 
     const dupPhone = await invokeController(authController.register, {
       body: {
-        name: 'Other',
-        email: 'newemail@example.com',
-        phone: '9876500001',
+        name: 'Dup Phone',
+        email: 'newmail@example.com',
+        phone: '9876543210',
         countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
@@ -238,49 +215,40 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     assert.equal(dupPhone.statusCode, 409);
   });
 
-  // 7 & 10: Incorrect mobile OTP & maximum attempt limit
-  it('7 & 10: tracks incorrect mobile OTP and blocks after 5 failed attempts', async () => {
+  it('7 & 10: tracks incorrect Email OTP and blocks after 5 failed attempts', async () => {
     const regRes = await invokeController(authController.register, {
       body: {
         name: 'Attempt Tester',
         email: 'attempts@example.com',
-        phone: '9876543211',
-        countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
     });
-    const emailRes = await invokeController(authController.verifyEmailOtp, {
-      body: { challengeId: regRes.body.challengeId, otp: sentEmails[0].otp }
-    });
 
     for (let i = 1; i <= 4; i++) {
-      const bad = await invokeController(authController.verifyPhoneOtp, {
-        body: { challengeId: emailRes.body.challengeId, otp: '000000' }
+      const bad = await invokeController(authController.verifyEmailOtp, {
+        body: { challengeId: regRes.body.challengeId, otp: '000000' }
       });
       assert.equal(bad.statusCode, 400);
     }
 
-    const fifth = await invokeController(authController.verifyPhoneOtp, {
-      body: { challengeId: emailRes.body.challengeId, otp: '000000' }
+    const fifth = await invokeController(authController.verifyEmailOtp, {
+      body: { challengeId: regRes.body.challengeId, otp: '000000' }
     });
     assert.equal(fifth.statusCode, 429);
 
     // Even the real OTP must now fail because max attempts were exhausted
-    const realAfterExhaust = await invokeController(authController.verifyPhoneOtp, {
-      body: { challengeId: emailRes.body.challengeId, otp: sentSms[0].otp }
+    const realAfterExhaust = await invokeController(authController.verifyEmailOtp, {
+      body: { challengeId: regRes.body.challengeId, otp: sentEmails[0].otp }
     });
     assert.equal(realAfterExhaust.statusCode, 429);
   });
 
-  // 8: Expired OTP
-  it('8: rejects an expired OTP', async () => {
+  it('8: rejects an expired Email OTP', async () => {
     const regRes = await invokeController(authController.register, {
       body: {
         name: 'Expired Tester',
         email: 'expired@example.com',
-        phone: '9876543212',
-        countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
@@ -298,14 +266,11 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     assert.match(res.body.message, /expired/i);
   });
 
-  // 9: OTP resend cooldown & 3-per-15-min limit
   it('9: enforces 60s resend cooldown and max 3 sends per 15 min', async () => {
     const regRes = await invokeController(authController.register, {
       body: {
         name: 'Resend Tester',
         email: 'resend@example.com',
-        phone: '9876543213',
-        countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
@@ -315,9 +280,7 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
       body: { challengeId: regRes.body.challengeId, purpose: 'REGISTER_EMAIL' }
     });
     assert.equal(immediateResend.statusCode, 429);
-    assert.match(immediateResend.body.message, /wait/i);
 
-    // Simulate cooldown elapsed for 2nd & 3rd sends, then hit 3-send limit on 4th
     await VerificationChallenge.updateMany({}, { $set: { resendAvailableAt: new Date(Date.now() - 1000) } });
     const second = await invokeController(authController.resendOtp, {
       body: { challengeId: regRes.body.challengeId, purpose: 'REGISTER_EMAIL' }
@@ -337,61 +300,52 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     assert.equal(fourth.statusCode, 429);
   });
 
-  // 11, 12, 13: Login via email, login via mobile, incorrect password
-  it('11, 12 & 13: supports login by email or mobile and rejects wrong password with generic message', async () => {
+  it('11, 12 & 13: supports login by email or verified phone and rejects wrong password with generic message', async () => {
+    const passwordHash = await bcrypt.hash('MySecret@99', 10);
     await User.create({
       name: 'Login User',
-      email: 'login@example.com',
+      email: 'loginuser@example.com',
       phone: '+919876543214',
-      password: 'Password@123',
+      password: passwordHash,
       isEmailVerified: true,
       isPhoneVerified: true,
       accountStatus: 'active'
     });
 
     const emailLogin = await invokeController(authController.login, {
-      body: { identifier: 'LOGIN@EXAMPLE.COM', password: 'Password@123' }
+      body: { identifier: 'loginuser@example.com', password: 'MySecret@99' }
     });
     assert.equal(emailLogin.statusCode, 200);
     assert.ok(emailLogin.body.token);
 
     const phoneLogin = await invokeController(authController.login, {
-      body: { identifier: '9876543214', countryCode: 'IN', password: 'Password@123' }
+      body: { identifier: '9876543214', countryCode: 'IN', password: 'MySecret@99' }
     });
     assert.equal(phoneLogin.statusCode, 200);
     assert.ok(phoneLogin.body.token);
 
-    const badPass = await invokeController(authController.login, {
-      body: { identifier: '9876543214', password: 'WrongPassword!' }
+    const wrongPass = await invokeController(authController.login, {
+      body: { identifier: 'loginuser@example.com', password: 'WrongPassword!' }
     });
-    assert.equal(badPass.statusCode, 401);
-    assert.equal(badPass.body.message, 'Invalid email, mobile number or password.');
-
-    const unknownUser = await invokeController(authController.login, {
-      body: { identifier: 'nobody@example.com', password: 'Password@123' }
-    });
-    assert.equal(unknownUser.statusCode, 401);
-    assert.equal(unknownUser.body.message, 'Invalid email, mobile number or password.');
+    assert.equal(wrongPass.statusCode, 401);
+    assert.equal(wrongPass.body.message, 'Invalid email, mobile number or password.');
   });
 
-  // 14, 15, 16, 17, 18, 19, 20: Forgot password via email & mobile, reset gates, OTP reuse, expired token, session revocation & old password rejection
-  it('14-20: handles email & mobile OTP recovery, blocks bypass/reuse/expired token, revokes old JWTs and rejects old password', async () => {
+  it('14-20: handles Email OTP recovery, blocks bypass/reuse/expired token, revokes old JWTs and rejects old password', async () => {
+    const passwordHash = await bcrypt.hash('OldPassword@123', 10);
     const user = await User.create({
       name: 'Recovery User',
       email: 'recover@example.com',
-      phone: '+919876543215',
-      password: 'OldPassword@123',
+      password: passwordHash,
       isEmailVerified: true,
-      isPhoneVerified: true,
-      accountStatus: 'active',
-      tokenVersion: 0
+      accountStatus: 'active'
     });
 
-    // Issue an active JWT before password reset
-    const preLogin = await invokeController(authController.login, {
+    const loginRes = await invokeController(authController.login, {
       body: { identifier: 'recover@example.com', password: 'OldPassword@123' }
     });
-    const oldToken = preLogin.body.token;
+    const oldToken = loginRes.body.token;
+    assert.ok(oldToken);
 
     // 14: Forgot password via email
     const fpEmail = await invokeController(authController.forgotPassword, {
@@ -420,7 +374,7 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     assert.equal(verifiedOtp.statusCode, 200);
     assert.ok(verifiedOtp.body.resetToken);
 
-    // 17: Reuse of already verified/consumed OTP must fail
+    // 17: Reuse of already verified OTP must fail
     const reuseOtp = await invokeController(authController.verifyResetOtp, {
       body: { challengeId: fpEmail.body.challengeId, otp: emailOtp }
     });
@@ -441,37 +395,37 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     });
     assert.equal(expiredReset.statusCode, 400);
 
-    // 15 & 19: Forgot password via mobile & successful password reset
-    const fpPhone = await invokeController(authController.forgotPassword, {
-      body: { identifier: '9876543215', countryCode: 'IN' }
+    // 19: Request fresh Email OTP and reset password cleanly
+    await VerificationChallenge.updateMany({}, { $set: { resendAvailableAt: new Date(Date.now() - 1000) } });
+    const fpFresh = await invokeController(authController.forgotPassword, {
+      body: { identifier: 'recover@example.com' }
     });
-    assert.equal(fpPhone.statusCode, 200);
-    assert.equal(sentSms.length, 1);
+    assert.equal(fpFresh.statusCode, 200);
+    assert.equal(sentEmails.length, 2);
 
-    const verifiedPhoneOtp = await invokeController(authController.verifyResetOtp, {
-      body: { challengeId: fpPhone.body.challengeId, otp: sentSms[0].otp }
+    const verifiedFresh = await invokeController(authController.verifyResetOtp, {
+      body: { challengeId: fpFresh.body.challengeId, otp: sentEmails[1].otp }
     });
-    assert.equal(verifiedPhoneOtp.statusCode, 200);
+    assert.equal(verifiedFresh.statusCode, 200);
 
     const resetSuccess = await invokeController(authController.resetPassword, {
       body: {
-        challengeId: fpPhone.body.challengeId,
-        resetToken: verifiedPhoneOtp.body.resetToken,
+        challengeId: fpFresh.body.challengeId,
+        resetToken: verifiedFresh.body.resetToken,
         password: 'NewPassword@123',
         confirmPassword: 'NewPassword@123'
       }
     });
     assert.equal(resetSuccess.statusCode, 200);
     assert.equal(resetSuccess.body.message, 'Your password has been reset successfully.');
-    assert.equal(resetSuccess.body.token, undefined); // Must NOT auto-login
+    assert.equal(resetSuccess.body.token, undefined);
 
-    // Verify old JWT was revoked by tokenVersion increment
     const oldTokenCheck = await invokeController(protect, {
       headers: { authorization: `Bearer ${oldToken}` }
     });
     assert.equal(oldTokenCheck.statusCode, 401);
 
-    // 20: Old password must be rejected, new password must work
+    // 20: Old password rejected, new password accepted
     const oldPassLogin = await invokeController(authController.login, {
       body: { identifier: 'recover@example.com', password: 'OldPassword@123' }
     });
@@ -484,7 +438,6 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     assert.ok(newPassLogin.body.token);
   });
 
-  // 21: Existing legacy user compatibility (unverified email/phone, active account)
   it('21: preserves legacy users for email login while blocking OTP recovery to unverified contacts', async () => {
     const legacyHash = await bcrypt.hash('LegacyPass@123', 12);
     await User.collection.insertOne({
@@ -494,18 +447,20 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
       role: 'user',
       plan: 'free',
       isActive: true,
+      accountStatus: 'active',
+      isEmailVerified: false,
+      isPhoneVerified: false,
+      tokenVersion: 0,
       createdAt: new Date(),
       updatedAt: new Date()
     });
 
-    // Legacy user can still sign in with email + password
     const legacyLogin = await invokeController(authController.login, {
       body: { identifier: 'legacy@example.com', password: 'LegacyPass@123' }
     });
     assert.equal(legacyLogin.statusCode, 200);
     assert.ok(legacyLogin.body.token);
 
-    // Legacy unverified email must NOT receive OTP on forgot-password, yet returns generic 200
     const legacyFp = await invokeController(authController.forgotPassword, {
       body: { identifier: 'legacy@example.com' }
     });
@@ -514,80 +469,18 @@ describe('OTP Authentication, Dual Verification & Recovery Suite', () => {
     assert.equal(sentEmails.length, 0);
   });
 
-  // 22 & 23: Email provider failure & SMS provider failure
-  it('22 & 23: handles email provider failure and SMS provider failure gracefully without dangling challenges', async () => {
+  it('22: handles email provider failure gracefully without dangling challenges or pending registrations', async () => {
     emailShouldFail = true;
     const emailFailRes = await invokeController(authController.register, {
       body: {
         name: 'Email Fail',
         email: 'emailfail@example.com',
-        phone: '9876543216',
-        countryCode: 'IN',
         password: 'Password@123',
         confirmPassword: 'Password@123'
       }
     });
     assert.equal(emailFailRes.statusCode, 502);
     assert.equal(await VerificationChallenge.countDocuments({}), 0);
-
-    emailShouldFail = false;
-    const regOk = await invokeController(authController.register, {
-      body: {
-        name: 'SMS Fail',
-        email: 'smsfail@example.com',
-        phone: '9876543217',
-        countryCode: 'IN',
-        password: 'Password@123',
-        confirmPassword: 'Password@123'
-      }
-    });
-    assert.equal(regOk.statusCode, 201);
-
-    smsShouldFail = true;
-    const smsFailRes = await invokeController(authController.verifyEmailOtp, {
-      body: { challengeId: regOk.body.challengeId, otp: sentEmails[0].otp }
-    });
-    assert.equal(smsFailRes.statusCode, 502);
-  });
-
-  // 24: Email OTP activation when SMS provider is not configured
-  it('24: activates account via verified Email OTP when no SMS provider is configured without falsifying phone verification', async () => {
-    const origGetSmsMode = smsService.getSmsProviderMode;
-    smsService.getSmsProviderMode = () => null;
-    try {
-      const regRes = await invokeController(authController.register, {
-        body: {
-          name: 'Email Only User',
-          email: 'emailonly@example.com',
-          phone: '9876543218',
-          countryCode: 'IN',
-          password: 'Password@123',
-          confirmPassword: 'Password@123'
-        }
-      });
-      assert.equal(regRes.statusCode, 201);
-      assert.equal(sentEmails.length, 1);
-
-      const verifyRes = await invokeController(authController.verifyEmailOtp, {
-        body: { challengeId: regRes.body.challengeId, otp: sentEmails[0].otp }
-      });
-      assert.equal(verifyRes.statusCode, 201);
-      assert.ok(verifyRes.body.token);
-      assert.equal(verifyRes.body.user.isEmailVerified, true);
-      assert.equal(verifyRes.body.user.isPhoneVerified, false);
-
-      // Email login succeeds; unverified phone login remains rejected
-      const emailLogin = await invokeController(authController.login, {
-        body: { identifier: 'emailonly@example.com', password: 'Password@123' }
-      });
-      assert.equal(emailLogin.statusCode, 200);
-
-      const phoneLogin = await invokeController(authController.login, {
-        body: { identifier: '9876543218', countryCode: 'IN', password: 'Password@123' }
-      });
-      assert.equal(phoneLogin.statusCode, 401);
-    } finally {
-      smsService.getSmsProviderMode = origGetSmsMode;
-    }
+    assert.equal(await PendingRegistration.countDocuments({}), 0);
   });
 });

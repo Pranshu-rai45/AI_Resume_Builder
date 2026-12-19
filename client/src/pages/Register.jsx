@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Mail, Lock, User, Phone, Zap, ArrowRight, CheckCircle2,
-  ShieldCheck, RefreshCw, ArrowLeft, Smartphone
+  ShieldCheck, RefreshCw, ArrowLeft
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { authService } from '../services/authService';
@@ -20,7 +20,7 @@ import {
 import toast from 'react-hot-toast';
 
 const Register = () => {
-  const [step, setStep] = useState('details'); // 'details' | 'verify-email' | 'verify-phone'
+  const [step, setStep] = useState('details'); // 'details' | 'verify-email'
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -32,7 +32,7 @@ const Register = () => {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
-  // OTP Challenge State (never stores plaintext OTP)
+  // Email OTP Challenge State (never stores plaintext OTP)
   const [challengeId, setChallengeId] = useState('');
   const [maskedDestination, setMaskedDestination] = useState('');
   const [otp, setOtp] = useState('');
@@ -40,7 +40,7 @@ const Register = () => {
   const [countdown, setCountdown] = useState(0);
   const [resending, setResending] = useState(false);
 
-  const { register, verifyPhoneRegistration, completeAuth } = useAuth();
+  const { register, verifyEmailRegistration } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -57,8 +57,11 @@ const Register = () => {
     if (!form.email.trim()) e.email = 'Email address is required';
     else if (!isValidEmailFormat(form.email)) e.email = 'Enter a valid email address';
 
-    const phoneCheck = validatePhoneFormat(form.phone, form.countryCode);
-    if (!phoneCheck.valid) e.phone = phoneCheck.error;
+    // Mobile number is optional; validate only when provided
+    if (form.phone.trim()) {
+      const phoneCheck = validatePhoneFormat(form.phone, form.countryCode);
+      if (!phoneCheck.valid) e.phone = phoneCheck.error;
+    }
 
     if (!form.password) e.password = 'Password is required';
     else if (form.password.length < 8) e.password = 'Password must be at least 8 characters';
@@ -78,7 +81,7 @@ const Register = () => {
       const data = await register({
         name: form.name.trim(),
         email: form.email.trim(),
-        phone: form.phone.trim(),
+        phone: form.phone.trim() || undefined,
         countryCode: form.countryCode,
         password: form.password,
         confirmPassword: form.confirmPassword
@@ -107,38 +110,8 @@ const Register = () => {
     try {
       setLoading(true);
       setOtpError('');
-      const data = await authService.verifyEmail({ challengeId, otp });
-      if (data?.token && data?.user) {
-        completeAuth(data);
-        toast.success('Email verified & account created! Welcome to ResumeAI!');
-        navigate('/dashboard');
-        return;
-      }
-      setChallengeId(data.challengeId);
-      setMaskedDestination(data.maskedDestination);
-      setCountdown(data.resendAfterSeconds || 60);
-      setOtp('');
-      setStep('verify-phone');
-      toast.success('Email verified! SMS verification code sent.');
-    } catch (err) {
-      setOtpError(err.message);
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyPhone = async (e) => {
-    e.preventDefault();
-    if (otp.length !== 6) {
-      setOtpError('Please enter the 6-digit verification code');
-      return;
-    }
-    try {
-      setLoading(true);
-      setOtpError('');
-      await verifyPhoneRegistration({ challengeId, otp });
-      toast.success('Account verified & created! Welcome to ResumeAI!');
+      await verifyEmailRegistration({ challengeId, otp });
+      toast.success('Account created successfully!');
       navigate('/dashboard');
     } catch (err) {
       setOtpError(err.message);
@@ -150,11 +123,10 @@ const Register = () => {
 
   const handleResend = async () => {
     if (countdown > 0 || resending) return;
-    const purpose = step === 'verify-email' ? 'REGISTER_EMAIL' : 'REGISTER_PHONE';
     try {
       setResending(true);
       setOtpError('');
-      const data = await authService.resendOtp({ challengeId, purpose });
+      const data = await authService.resendOtp({ challengeId, purpose: 'REGISTER_EMAIL' });
       setChallengeId(data.challengeId);
       if (data.maskedDestination) setMaskedDestination(data.maskedDestination);
       setCountdown(data.resendAfterSeconds || 60);
@@ -171,7 +143,7 @@ const Register = () => {
     '3 free resumes to get started',
     '10 AI generations per month',
     'All 10 professional templates',
-    'Verified dual-channel account security',
+    'Verified email account security',
     'PDF export included',
   ];
 
@@ -210,22 +182,21 @@ const Register = () => {
           </div>
         </motion.div>
 
-        {/* Right - Multi-step Registration Card */}
+        {/* Right - 2-step Registration Card */}
         <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.6 }}>
           <div className="glass rounded-2xl border border-[var(--color-border)] p-6 sm:p-8 shadow-[var(--shadow-card)]">
-            {/* Progress Stepper */}
-            <div className="flex items-center justify-between gap-2 mb-6 pb-4 border-b border-[var(--color-border)]">
+            {/* Progress Stepper (2 Steps) */}
+            <div className="flex items-center justify-around gap-4 mb-6 pb-4 border-b border-[var(--color-border)]">
               {[
                 { key: 'details', label: '1. Details' },
                 { key: 'verify-email', label: '2. Email OTP' },
-                { key: 'verify-phone', label: '3. Mobile OTP' },
               ].map((item, idx) => {
-                const currentIdx = step === 'details' ? 0 : step === 'verify-email' ? 1 : 2;
+                const currentIdx = step === 'details' ? 0 : 1;
                 const isDone = idx < currentIdx;
                 const isActive = idx === currentIdx;
                 return (
-                  <div key={item.key} className="flex items-center gap-1.5 text-xs font-semibold">
-                    <span className={`w-2 h-2 rounded-full ${
+                  <div key={item.key} className="flex items-center gap-2 text-xs font-semibold">
+                    <span className={`w-2.5 h-2.5 rounded-full ${
                       isDone ? 'bg-[var(--color-success)]' : isActive ? 'bg-[var(--color-primary)] dark:bg-[#DFC690]' : 'bg-[var(--color-border)]'
                     }`} />
                     <span className={
@@ -252,7 +223,7 @@ const Register = () => {
                   transition={{ duration: 0.25 }}
                 >
                   <h2 className="text-xl font-bold text-[#6B172B] dark:text-[#F8F3EB] mb-1">Create your account</h2>
-                  <p className="text-[var(--color-body)] text-sm mb-5">Verify your email & mobile number to activate your account.</p>
+                  <p className="text-[var(--color-body)] text-sm mb-5">Verify your email address to activate your account.</p>
 
                   <form onSubmit={handleRegisterSubmit} className="space-y-4">
                     <Input
@@ -277,10 +248,10 @@ const Register = () => {
                       required
                     />
 
-                    {/* Mobile Number with Country Code Selector (default +91) */}
+                    {/* Optional Mobile Number */}
                     <div className="flex flex-col gap-1.5">
                       <label className="text-sm font-medium text-[var(--color-heading)]">
-                        Mobile Number <span className="text-[var(--color-danger)]">*</span>
+                        Mobile Number <span className="text-xs font-normal text-[var(--color-body)]">(Optional)</span>
                       </label>
                       <div className="flex gap-2">
                         <select
@@ -300,11 +271,10 @@ const Register = () => {
                           <input
                             type="tel"
                             inputMode="tel"
-                            placeholder={form.countryCode === 'IN' ? '9876543210' : 'Mobile number'}
+                            placeholder={form.countryCode === 'IN' ? '9876543210 (optional)' : 'Optional mobile number'}
                             value={form.phone}
                             onChange={e => { setForm(p => ({ ...p, phone: e.target.value })); setErrors(er => ({ ...er, phone: '' })); }}
                             className={`form-input has-left-icon !pl-10 ${errors.phone ? 'form-input-error' : ''}`}
-                            required
                           />
                         </div>
                       </div>
@@ -363,32 +333,27 @@ const Register = () => {
                 </motion.div>
               )}
 
-              {(step === 'verify-email' || step === 'verify-phone') && (
+              {step === 'verify-email' && (
                 <motion.div
-                  key={step}
+                  key="verify-email"
                   initial={{ opacity: 0, x: 20 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -20 }}
                   transition={{ duration: 0.25 }}
                 >
                   <div className="w-12 h-12 rounded-2xl bg-[var(--color-beige)] border border-[var(--color-secondary-border)] flex items-center justify-center mb-4">
-                    {step === 'verify-email'
-                      ? <ShieldCheck size={22} className="text-[#6B172B] dark:text-[#DFC690]" />
-                      : <Smartphone size={22} className="text-[#6B172B] dark:text-[#DFC690]" />}
+                    <ShieldCheck size={22} className="text-[#6B172B] dark:text-[#DFC690]" />
                   </div>
 
                   <h2 className="text-xl font-bold text-[#6B172B] dark:text-[#F8F3EB] mb-1">
-                    {step === 'verify-email' ? 'Verify your email' : 'Verify your mobile number'}
+                    Verify your email
                   </h2>
                   <p className="text-[var(--color-body)] text-sm mb-5">
                     Enter the 6-digit verification code sent to{' '}
                     <strong className="text-[#292321] dark:text-[#DFC690]">{maskedDestination}</strong>.
                   </p>
 
-                  <form
-                    onSubmit={step === 'verify-email' ? handleVerifyEmail : handleVerifyPhone}
-                    className="space-y-5"
-                  >
+                  <form onSubmit={handleVerifyEmail} className="space-y-5">
                     <OtpInputGroup
                       value={otp}
                       onChange={(val) => { setOtp(val); setOtpError(''); }}
@@ -404,7 +369,7 @@ const Register = () => {
                       loading={loading}
                       disabled={otp.length !== 6}
                     >
-                      {step === 'verify-email' ? 'Verify Email & Continue' : 'Verify Mobile & Activate Account'}
+                      Verify &amp; Create Account
                     </Button>
                   </form>
 

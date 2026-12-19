@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Mail, Phone, Lock, Zap, ArrowLeft, CheckCircle2,
+  Mail, Lock, Zap, ArrowLeft, CheckCircle2,
   ShieldCheck, RefreshCw, KeyRound
 } from 'lucide-react';
 import { authService } from '../services/authService';
@@ -11,16 +11,14 @@ import Input from '../components/ui/Input';
 import OtpInputGroup from '../components/ui/OtpInputGroup';
 import ThemeToggle from '../components/ui/ThemeToggle';
 import {
-  COUNTRY_CODES,
-  validateIdentifierInput,
+  isValidEmailFormat,
   evaluatePasswordStrength
 } from '../utils/contactValidation';
 import toast from 'react-hot-toast';
 
 const ForgotPassword = () => {
-  const [step, setStep] = useState(1); // 1: identifier, 2: verify OTP, 3: reset password, 4: success
+  const [step, setStep] = useState(1); // 1: email, 2: verify OTP, 3: reset password, 4: success
   const [identifier, setIdentifier] = useState('');
-  const [countryCode, setCountryCode] = useState('IN');
   const [identifierError, setIdentifierError] = useState('');
 
   const [challengeId, setChallengeId] = useState('');
@@ -42,20 +40,13 @@ const ForgotPassword = () => {
     return () => clearInterval(timer);
   }, [countdown]);
 
-  const looksLikePhone = Boolean(
-    identifier.trim() &&
-    !identifier.includes('@') &&
-    !/[a-zA-Z]/.test(identifier)
-  );
-
   const strength = evaluatePasswordStrength(passwordForm.password);
 
-  // Step 1: Request OTP
+  // Step 1: Request Email OTP
   const handleSendOtp = async (e) => {
     e.preventDefault();
-    const check = validateIdentifierInput(identifier, countryCode);
-    if (!check.valid) {
-      setIdentifierError(check.error);
+    if (!isValidEmailFormat(identifier)) {
+      setIdentifierError('Please enter a valid registered email address');
       return;
     }
 
@@ -63,8 +54,7 @@ const ForgotPassword = () => {
       setLoading(true);
       setIdentifierError('');
       const data = await authService.forgotPassword({
-        identifier: identifier.trim(),
-        countryCode
+        identifier: identifier.trim()
       });
       setChallengeId(data.challengeId);
       setMaskedDestination(data.maskedDestination || identifier.trim());
@@ -180,40 +170,26 @@ const ForgotPassword = () => {
               >
                 <h1 className="text-2xl font-bold text-[#6B172B] dark:text-[#F8F3EB] mb-1">Forgot Password?</h1>
                 <p className="text-[var(--color-body)] text-sm mb-6">
-                  Enter your registered email or mobile number.
+                  Enter your registered email address to receive an OTP.
                 </p>
 
                 <form onSubmit={handleSendOtp} className="space-y-4">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-sm font-medium text-[var(--color-heading)]">
-                      Email or Mobile Number <span className="text-[var(--color-danger)]">*</span>
+                      Email Address <span className="text-[var(--color-danger)]">*</span>
                     </label>
-                    <div className="flex gap-2">
-                      {looksLikePhone && (
-                        <select
-                          aria-label="Country code"
-                          value={countryCode}
-                          onChange={e => setCountryCode(e.target.value)}
-                          className="form-input !w-[106px] flex-shrink-0 text-sm cursor-pointer"
-                        >
-                          {COUNTRY_CODES.map(c => (
-                            <option key={c.code} value={c.code}>{c.code} {c.dial}</option>
-                          ))}
-                        </select>
-                      )}
-                      <div className="relative flex-1">
-                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-rosewood)] w-4 h-4 flex items-center justify-center pointer-events-none z-10">
-                          {looksLikePhone ? <Phone size={15} /> : <Mail size={16} />}
-                        </div>
-                        <input
-                          type="text"
-                          placeholder="you@example.com or 9876543210"
-                          value={identifier}
-                          onChange={e => { setIdentifier(e.target.value); setIdentifierError(''); }}
-                          className={`form-input has-left-icon !pl-11 ${identifierError ? 'form-input-error' : ''}`}
-                          required
-                        />
+                    <div className="relative">
+                      <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-rosewood)] w-4 h-4 flex items-center justify-center pointer-events-none z-10">
+                        <Mail size={16} />
                       </div>
+                      <input
+                        type="email"
+                        placeholder="you@example.com"
+                        value={identifier}
+                        onChange={e => { setIdentifier(e.target.value); setIdentifierError(''); }}
+                        className={`form-input has-left-icon !pl-11 ${identifierError ? 'form-input-error' : ''}`}
+                        required
+                      />
                     </div>
                     {identifierError && (
                       <p className="text-xs text-[var(--color-danger)]">{identifierError}</p>
