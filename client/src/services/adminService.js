@@ -7,6 +7,13 @@ export const adminService = {
   verifyMfaSetup: (payload) => api.post('/admin/auth/mfa/verify-setup', payload),
   verifyMfa: (payload) => api.post('/admin/auth/mfa/verify', payload),
 
+  // Admin Password Recovery (Email OTP + MFA)
+  forgotPassword: (payload) => api.post('/admin/auth/forgot-password', payload),
+  resendResetOtp: (payload) => api.post('/admin/auth/resend-reset-otp', payload),
+  verifyResetOtp: (payload) => api.post('/admin/auth/verify-reset-otp', payload),
+  verifyResetMfa: (payload) => api.post('/admin/auth/verify-reset-mfa', payload),
+  resetPassword: (payload) => api.post('/admin/auth/reset-password', payload),
+
   // Dashboard
   getDashboard: () => api.get('/admin/dashboard'),
 

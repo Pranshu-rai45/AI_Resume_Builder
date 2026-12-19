@@ -19,6 +19,9 @@ import Feedback from '../pages/Feedback';
 
 // Admin Pages
 import AdminLogin from '../pages/Admin/AdminLogin';
+import AdminForgotPassword from '../pages/Admin/AdminForgotPassword';
+import AdminVerifyOtp from '../pages/Admin/AdminVerifyOtp';
+import AdminResetPassword from '../pages/Admin/AdminResetPassword';
 import AdminDashboard from '../pages/Admin/AdminDashboard';
 import AdminUsers from '../pages/Admin/AdminUsers';
 import AdminAnalytics from '../pages/Admin/AdminAnalytics';
@@ -78,8 +81,11 @@ const AppRouter = () => {
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
       <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
 
-      {/* Admin Authentication & Protected Console Routes */}
+      {/* Admin Authentication, Recovery & Protected Console Routes */}
       <Route path="/admin/login" element={<AdminLogin />} />
+      <Route path="/admin/forgot-password" element={<AdminForgotPassword />} />
+      <Route path="/admin/verify-otp" element={<AdminVerifyOtp />} />
+      <Route path="/admin/reset-password" element={<AdminResetPassword />} />
       <Route path="/admin" element={<ProtectedRoute adminOnly><AdminDashboard /></ProtectedRoute>} />
       <Route path="/admin/dashboard" element={<ProtectedRoute adminOnly><AdminDashboard /></ProtectedRoute>} />
       <Route path="/admin/users" element={<ProtectedRoute adminOnly><AdminUsers /></ProtectedRoute>} />

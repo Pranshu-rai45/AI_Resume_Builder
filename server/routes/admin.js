@@ -7,7 +7,12 @@ const {
   adminLogin,
   setupAdminMfa,
   verifyAdminMfaSetup,
-  verifyAdminMfa
+  verifyAdminMfa,
+  forgotAdminPassword,
+  resendAdminResetOtp,
+  verifyAdminResetOtp,
+  verifyAdminResetMfa,
+  resetAdminPassword
 } = require('../controllers/adminAuthController');
 const {
   getDashboard,
@@ -34,11 +39,16 @@ const {
   getActivityLogs
 } = require('../controllers/adminController');
 
-// Admin authentication & MFA routes (available even during maintenance mode)
+// Admin authentication, MFA & OTP Password Recovery routes (available even during maintenance mode)
 router.post('/auth/login', rateLimiter.adminAuth, adminLogin);
 router.post('/auth/mfa/setup', rateLimiter.adminAuth, setupAdminMfa);
 router.post('/auth/mfa/verify-setup', rateLimiter.adminAuth, verifyAdminMfaSetup);
 router.post('/auth/mfa/verify', rateLimiter.adminAuth, verifyAdminMfa);
+router.post('/auth/forgot-password', rateLimiter.adminAuth, rateLimiter.passwordReset, forgotAdminPassword);
+router.post('/auth/resend-reset-otp', rateLimiter.adminAuth, rateLimiter.otpSend, resendAdminResetOtp);
+router.post('/auth/verify-reset-otp', rateLimiter.adminAuth, rateLimiter.otpVerify, verifyAdminResetOtp);
+router.post('/auth/verify-reset-mfa', rateLimiter.adminAuth, rateLimiter.otpVerify, verifyAdminResetMfa);
+router.post('/auth/reset-password', rateLimiter.adminAuth, rateLimiter.passwordReset, resetAdminPassword);
 
 // All routes below require an authenticated, active, MFA-verified admin account
 router.use(authenticateUser, checkAccountStatus, authorizeAdmin);

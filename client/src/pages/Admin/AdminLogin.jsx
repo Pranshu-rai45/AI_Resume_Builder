@@ -216,6 +216,14 @@ const AdminLogin = () => {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              <div className="flex justify-end mt-1.5">
+                <Link
+                  to="/admin/forgot-password"
+                  className="text-xs font-semibold text-[#6B172B] dark:text-[#DFC690] hover:underline"
+                >
+                  Forgot Password?
+                </Link>
+              </div>
             </div>
 
             <button

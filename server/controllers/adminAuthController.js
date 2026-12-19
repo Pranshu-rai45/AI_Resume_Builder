@@ -1,5 +1,12 @@
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { v4: uuidv4 } = require('uuid');
 const User = require('../models/User');
-const { parseIdentifier } = require('../utils/contactUtils');
+const VerificationChallenge = require('../models/VerificationChallenge');
+const { parseIdentifier, normalizeEmail, isValidEmail, maskDestination } = require('../utils/contactUtils');
+const otpService = require('../services/otpService');
+const emailService = require('../services/emailService');
+const { validateStrongPassword } = require('../scripts/resetAdminPassword');
 const {
   generateMfaChallengeToken,
   verifyToken,
@@ -19,6 +26,14 @@ const { recordAuditLog } = require('../services/adminAuditService');
 const { trackEvent } = require('../utils/analyticsTracker');
 
 const INVALID_ADMIN_LOGIN_MSG = 'Invalid administrator credentials.';
+const GENERIC_ADMIN_RECOVERY_MSG = 'If an eligible administrator account exists, a verification code will be sent.';
+
+const ensureConsistentDelay = async (startMs, targetMs = 260) => {
+  const elapsed = Date.now() - startMs;
+  if (elapsed < targetMs) {
+    await new Promise((resolve) => setTimeout(resolve, targetMs - elapsed));
+  }
+};
 
 const verifyMfaChallengeJwt = async (mfaToken) => {
   if (!mfaToken) {
@@ -287,9 +302,364 @@ const verifyAdminMfa = async (req, res, next) => {
   }
 };
 
+// @desc    Admin Forgot Password Step 1: Issue single-use Email OTP via Resend (anti-enumeration)
+// @route   POST /api/admin/auth/forgot-password
+// @access  Public (rate-limited, admin verified internally)
+const forgotAdminPassword = async (req, res, next) => {
+  const startedAt = Date.now();
+  try {
+    const rawEmail = req.body.email ?? req.body.identifier;
+    if (!isValidEmail(rawEmail)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid administrator email address.' });
+    }
+
+    const email = normalizeEmail(rawEmail);
+    const masked = maskDestination(email, 'email');
+    const user = await User.findOne({ email }).select('name email role isEmailVerified isBlocked deletedAt isActive accountStatus').lean();
+
+    const isEligible = Boolean(
+      user &&
+      user.role === 'admin' &&
+      user.isEmailVerified &&
+      user.isActive &&
+      !user.isBlocked &&
+      !user.deletedAt &&
+      user.accountStatus !== 'suspended'
+    );
+
+    let challengeId = uuidv4();
+    let resendAfterSeconds = 60;
+
+    if (isEligible) {
+      const challenge = await otpService.issueChallenge({
+        userId: user._id,
+        destination: user.email,
+        channel: 'email',
+        purpose: 'ADMIN_RESET_PASSWORD',
+        name: user.name,
+        requestIp: req.ip
+      });
+      challengeId = challenge.challengeId;
+      resendAfterSeconds = challenge.resendAfterSeconds;
+
+      await recordAuditLog({
+        adminId: user._id,
+        actionType: 'ADMIN_RESET_OTP_SENT',
+        targetResourceId: user._id,
+        targetResourceType: 'User',
+        summary: `Admin password reset OTP issued to ${masked}`,
+        result: 'success',
+        ipAddress: req.ip
+      });
+    }
+
+    await ensureConsistentDelay(startedAt);
+
+    res.json({
+      success: true,
+      message: GENERIC_ADMIN_RECOVERY_MSG,
+      challengeId,
+      maskedDestination: masked,
+      resendAfterSeconds
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Resend Admin Reset Email OTP (60s cooldown + max 3 per 15m enforced)
+// @route   POST /api/admin/auth/resend-reset-otp
+// @access  Public (rate-limited)
+const resendAdminResetOtp = async (req, res, next) => {
+  try {
+    const { challengeId } = req.body;
+    if (!challengeId) {
+      return res.status(400).json({ success: false, message: 'Verification session expired. Please restart recovery.' });
+    }
+
+    const prev = await VerificationChallenge.findOne({
+      challengeId,
+      purpose: 'ADMIN_RESET_PASSWORD'
+    }).lean();
+
+    if (!prev || !prev.userId) {
+      return res.status(400).json({ success: false, message: 'Verification session expired. Please restart recovery.' });
+    }
+
+    const user = await User.findById(prev.userId).select('name email role isEmailVerified isBlocked deletedAt isActive accountStatus').lean();
+    if (!user || user.role !== 'admin' || !user.isEmailVerified || user.isBlocked || user.deletedAt || !user.isActive) {
+      return res.status(400).json({ success: false, message: 'Verification session expired. Please restart recovery.' });
+    }
+
+    const nextChallenge = await otpService.issueChallenge({
+      userId: user._id,
+      destination: user.email,
+      channel: 'email',
+      purpose: 'ADMIN_RESET_PASSWORD',
+      name: user.name,
+      requestIp: req.ip
+    });
+
+    res.json({
+      success: true,
+      message: 'A new verification code has been sent.',
+      challengeId: nextChallenge.challengeId,
+      maskedDestination: maskDestination(user.email, 'email'),
+      resendAfterSeconds: nextChallenge.resendAfterSeconds
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Admin Forgot Password Step 2A: Verify 6-digit Email OTP -> Enforce MFA verification
+// @route   POST /api/admin/auth/verify-reset-otp
+// @access  Public (rate-limited)
+const verifyAdminResetOtp = async (req, res, next) => {
+  try {
+    const { challengeId, otp } = req.body;
+
+    const { challenge, resetToken } = await otpService.verifyChallenge({
+      challengeId,
+      otp,
+      expectedPurpose: 'ADMIN_RESET_PASSWORD'
+    });
+
+    const user = await User.findById(challenge.userId).select('role mfaEnabled isBlocked deletedAt isActive tokenVersion').lean();
+    if (!user || user.role !== 'admin' || user.isBlocked || user.deletedAt || !user.isActive) {
+      return res.status(403).json({ success: false, message: 'Administrator account is not authorized for recovery.' });
+    }
+
+    // Never silently bypass or disable MFA; handle pending enrollment through authorized owner CLI recovery
+    if (!user.mfaEnabled) {
+      await VerificationChallenge.updateOne(
+        { challengeId: challenge.challengeId },
+        { $set: { consumedAt: new Date() } }
+      );
+      await recordAuditLog({
+        adminId: user._id,
+        actionType: 'ADMIN_RESET_BLOCKED_PENDING_MFA',
+        targetResourceId: user._id,
+        targetResourceType: 'User',
+        summary: 'Admin web password reset blocked because MFA enrollment is pending',
+        result: 'failure',
+        ipAddress: req.ip
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_MFA_ENROLLMENT_REQUIRED',
+        mfaPendingEnrollment: true,
+        message: 'Authenticator MFA enrollment is pending for this account. Complete recovery using the authorized owner CLI (npm run reset-admin-password) and enroll MFA at /admin/login.'
+      });
+    }
+
+    // Issue short-lived MFA stage token wrapping the single-use reset token (raw resetToken not exposed until MFA passes)
+    const mfaStageToken = jwt.sign(
+      {
+        id: user._id,
+        tv: user.tokenVersion ?? 0,
+        cid: challenge.challengeId,
+        rtk: resetToken,
+        scope: 'admin_reset_mfa'
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: '10m' }
+    );
+
+    res.json({
+      success: true,
+      mfaRequired: true,
+      challengeId: challenge.challengeId,
+      mfaStageToken,
+      message: 'Email OTP verified. Complete Authenticator MFA verification to continue.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Admin Forgot Password Step 2B: Verify Authenticator TOTP or single-use recovery code -> Reveal single-use resetToken
+// @route   POST /api/admin/auth/verify-reset-mfa
+// @access  mfaStageToken
+const verifyAdminResetMfa = async (req, res, next) => {
+  try {
+    const { mfaStageToken, code, recoveryCode } = req.body;
+    if (!mfaStageToken) {
+      return res.status(401).json({ success: false, message: 'Recovery MFA session token is required.' });
+    }
+
+    let decoded;
+    try {
+      decoded = verifyToken(mfaStageToken);
+    } catch {
+      return res.status(401).json({ success: false, message: 'Recovery MFA session expired. Please restart password recovery.' });
+    }
+
+    if (decoded.scope !== 'admin_reset_mfa' || !decoded.cid || !decoded.rtk) {
+      return res.status(401).json({ success: false, message: 'Invalid recovery MFA token scope.' });
+    }
+
+    const user = await User.findById(decoded.id).select('+mfaSecretEncrypted +mfaRecoveryCodeHashes');
+    if (!user || user.role !== 'admin' || user.isBlocked || user.deletedAt || !user.isActive) {
+      return res.status(403).json({ success: false, message: 'Administrator account is not authorized.' });
+    }
+    if ((decoded.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({ success: false, message: 'Session invalidated. Please restart password recovery.' });
+    }
+    if (!user.mfaEnabled || !user.mfaSecretEncrypted) {
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_MFA_ENROLLMENT_REQUIRED',
+        mfaPendingEnrollment: true,
+        message: 'Authenticator MFA is not enrolled for this account.'
+      });
+    }
+
+    let verified = false;
+    let usedRecovery = false;
+
+    if (recoveryCode) {
+      const candidateHash = hashRecoveryCode(recoveryCode);
+      if ((user.mfaRecoveryCodeHashes || []).includes(candidateHash)) {
+        const pulled = await User.findOneAndUpdate(
+          { _id: user._id, mfaRecoveryCodeHashes: candidateHash },
+          { $pull: { mfaRecoveryCodeHashes: candidateHash } },
+          { new: true }
+        );
+        if (pulled) {
+          verified = true;
+          usedRecovery = true;
+        }
+      }
+    } else if (code) {
+      const secret = decryptSecret(user.mfaSecretEncrypted);
+      verified = verifyTotpCode(secret, code);
+    }
+
+    if (!verified) {
+      await recordAuditLog({
+        adminId: user._id,
+        actionType: 'ADMIN_RESET_MFA_FAILED',
+        targetResourceId: user._id,
+        targetResourceType: 'User',
+        summary: 'Failed Authenticator MFA check during admin password recovery',
+        result: 'failure',
+        ipAddress: req.ip
+      });
+      return res.status(401).json({ success: false, message: 'Invalid verification code.' });
+    }
+
+    await recordAuditLog({
+      adminId: user._id,
+      actionType: 'ADMIN_RESET_MFA_VERIFIED',
+      targetResourceId: user._id,
+      targetResourceType: 'User',
+      summary: usedRecovery
+        ? 'Admin recovery MFA verified via single-use recovery code'
+        : 'Admin recovery MFA verified via Authenticator TOTP',
+      result: 'success',
+      ipAddress: req.ip
+    });
+
+    res.json({
+      success: true,
+      challengeId: decoded.cid,
+      resetToken: decoded.rtk,
+      message: 'MFA verified. You may now set your new administrator password.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Admin Forgot Password Step 3: Consume single-use reset token, hash once, invalidate sessions, preserve MFA & data
+// @route   POST /api/admin/auth/reset-password
+// @access  Single-use resetToken
+const resetAdminPassword = async (req, res, next) => {
+  try {
+    const { challengeId, resetToken, password, confirmPassword } = req.body;
+
+    if (!password || !confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Password and confirm password are required.' });
+    }
+    if (password !== confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Passwords do not match.' });
+    }
+
+    const strengthError = validateStrongPassword(password);
+    if (strengthError) {
+      return res.status(400).json({ success: false, message: strengthError });
+    }
+
+    const challenge = await otpService.consumeResetToken({
+      challengeId,
+      resetToken,
+      expectedPurpose: 'ADMIN_RESET_PASSWORD'
+    });
+
+    if (!challenge.userId) {
+      return res.status(400).json({ success: false, message: 'Invalid administrator password reset session.' });
+    }
+
+    const adminUser = await User.findById(challenge.userId).select('name email role isEmailVerified isBlocked deletedAt isActive mfaEnabled').lean();
+    if (!adminUser || adminUser.role !== 'admin' || adminUser.isBlocked || adminUser.deletedAt || !adminUser.isActive) {
+      return res.status(403).json({ success: false, message: 'Administrator account is not authorized.' });
+    }
+    if (!adminUser.mfaEnabled) {
+      return res.status(403).json({ success: false, message: 'Authenticator MFA enrollment is required before web password reset.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    // Update strictly password + session revocation fields; preserve role, MFA secrets, and resumes
+    await User.updateOne(
+      { _id: adminUser._id, role: 'admin' },
+      {
+        $set: {
+          password: passwordHash,
+          passwordChangedAt: new Date()
+        },
+        $inc: {
+          tokenVersion: 1
+        }
+      }
+    );
+
+    res.cookie('token', '', { expires: new Date(0), httpOnly: true });
+
+    await recordAuditLog({
+      adminId: adminUser._id,
+      actionType: 'ADMIN_PASSWORD_RESET_SUCCESS',
+      targetResourceId: adminUser._id,
+      targetResourceType: 'User',
+      summary: `Administrator ${adminUser.email} reset password via OTP + MFA recovery (prior sessions revoked, MFA preserved)`,
+      result: 'success',
+      ipAddress: req.ip
+    });
+
+    if (adminUser.isEmailVerified && adminUser.email) {
+      emailService.sendPasswordChangedEmail(adminUser.email, adminUser.name).catch((err) => {
+        console.error('Admin password changed notification failed:', err.message);
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Password reset successfully.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   adminLogin,
   setupAdminMfa,
   verifyAdminMfaSetup,
-  verifyAdminMfa
+  verifyAdminMfa,
+  forgotAdminPassword,
+  resendAdminResetOtp,
+  verifyAdminResetOtp,
+  verifyAdminResetMfa,
+  resetAdminPassword
 };

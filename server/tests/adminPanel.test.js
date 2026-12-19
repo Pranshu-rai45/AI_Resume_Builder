@@ -20,12 +20,15 @@ const Announcement = require('../models/Announcement');
 const WebsiteSettings = require('../models/WebsiteSettings');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const VisitorSession = require('../models/VisitorSession');
+const VerificationChallenge = require('../models/VerificationChallenge');
+const OtpSendLog = require('../models/OtpSendLog');
+const emailService = require('../services/emailService');
 
 const { authenticateUser, checkAccountStatus } = require('../middleware/auth');
 const authorizeAdmin = require('../middleware/admin');
 const { checkMaintenanceMode, invalidateSettingsCache } = require('../middleware/maintenance');
 const { generateAccessToken } = require('../utils/generateToken');
-const { computeTotpCode } = require('../utils/mfaUtils');
+const { computeTotpCode, generateTotpSecret, encryptSecret, generateRecoveryCodes, hashRecoveryCode } = require('../utils/mfaUtils');
 
 const adminAuthController = require('../controllers/adminAuthController');
 const adminController = require('../controllers/adminController');
@@ -97,7 +100,9 @@ describe('Admin Panel RBAC, MFA, Analytics, Settings & Security Suite', () => {
       Announcement.deleteMany({}),
       WebsiteSettings.deleteMany({}),
       AdminAuditLog.deleteMany({}),
-      VisitorSession.deleteMany({})
+      VisitorSession.deleteMany({}),
+      VerificationChallenge.deleteMany({}),
+      OtpSendLog.deleteMany({})
     ]);
   });
 
@@ -622,5 +627,156 @@ describe('Admin Panel RBAC, MFA, Analytics, Settings & Security Suite', () => {
     // Audit log written
     const audit = await AdminAuditLog.findOne({ actionType: 'ADMIN_PASSWORD_RESET_CLI' }).lean();
     assert.ok(audit);
+  });
+
+  it('completes Admin Forgot Password -> Email OTP -> MFA Verification -> Reset Password cleanly and prevents MFA bypass', async () => {
+    const { normalUser, adminUser } = await createTestUsers();
+
+    const sentOtps = [];
+    const sentPasswordNotices = [];
+    const origSendOtp = emailService.sendOtpEmail;
+    const origSendNotice = emailService.sendPasswordChangedEmail;
+    emailService.sendOtpEmail = async ({ to, otp, purpose }) => {
+      sentOtps.push({ to, otp, purpose });
+      return { provider: 'mock', messageId: 'mock-id' };
+    };
+    emailService.sendPasswordChangedEmail = async (to, name) => {
+      sentPasswordNotices.push({ to, name });
+      return { provider: 'mock' };
+    };
+
+    try {
+      // 1. Admin cannot use normal non-MFA user /api/auth/forgot-password to bypass MFA
+      const normalFlowAttempt = await runExpressChain([authController.forgotPassword], {
+        body: { identifier: adminUser.email }
+      });
+      assert.equal(normalFlowAttempt.statusCode, 200);
+      assert.equal(sentOtps.length, 0); // Admin excluded from non-MFA recovery!
+
+      // 2. Unknown or normal user email on admin forgot-password gets generic 200 without sending email (anti-enumeration)
+      const userAttempt = await runExpressChain([adminAuthController.forgotAdminPassword], {
+        body: { email: normalUser.email }
+      });
+      assert.equal(userAttempt.statusCode, 200);
+      assert.equal(sentOtps.length, 0);
+
+      // 3. Pending-MFA admin cannot reset web password without completing MFA enrollment first
+      const unEnrolledStep1 = await runExpressChain([adminAuthController.forgotAdminPassword], {
+        body: { email: adminUser.email }
+      });
+      assert.equal(unEnrolledStep1.statusCode, 200);
+      assert.equal(sentOtps.length, 1);
+
+      const unEnrolledOtpVerify = await runExpressChain([adminAuthController.verifyAdminResetOtp], {
+        body: { challengeId: unEnrolledStep1.body.challengeId, otp: sentOtps[0].otp }
+      });
+      assert.equal(unEnrolledOtpVerify.statusCode, 403);
+      assert.equal(unEnrolledOtpVerify.body.code, 'ADMIN_MFA_ENROLLMENT_REQUIRED');
+
+      // 4. Enroll MFA on admin + create resume to verify preservation
+      const totpSecret = generateTotpSecret();
+      const recoveryCodes = generateRecoveryCodes(4);
+      await User.updateOne(
+        { _id: adminUser._id },
+        {
+          $set: {
+            mfaEnabled: true,
+            mfaSecretEncrypted: encryptSecret(totpSecret),
+            mfaRecoveryCodeHashes: recoveryCodes.map(hashRecoveryCode)
+          }
+        }
+      );
+      await Resume.create({ user: adminUser._id, title: 'Admin Protected Resume', template: 'modern' });
+      const oldAdminJwt = generateAccessToken(adminUser._id, 0, { mfaVerified: true });
+
+      // Bypass resend cooldown in test by backdating resendAvailableAt on prior challenge
+      await VerificationChallenge.updateMany({}, { $set: { resendAvailableAt: new Date(Date.now() - 1000) } });
+
+      // 5. Eligible enrolled admin requests OTP -> verify OTP -> receives mfaStageToken (NOT raw resetToken)
+      const step1 = await runExpressChain([adminAuthController.forgotAdminPassword], {
+        body: { email: adminUser.email }
+      });
+      assert.equal(step1.statusCode, 200);
+      assert.equal(sentOtps.length, 2);
+
+      // Resend cooldown enforced immediately
+      const immediateResend = await runExpressChain([adminAuthController.resendAdminResetOtp], {
+        body: { challengeId: step1.body.challengeId }
+      });
+      assert.equal(immediateResend.statusCode, 429);
+
+      const step2Otp = await runExpressChain([adminAuthController.verifyAdminResetOtp], {
+        body: { challengeId: step1.body.challengeId, otp: sentOtps[1].otp }
+      });
+      assert.equal(step2Otp.statusCode, 200);
+      assert.equal(step2Otp.body.mfaRequired, true);
+      assert.ok(step2Otp.body.mfaStageToken);
+      assert.equal(step2Otp.body.resetToken, undefined);
+
+      // 6. Wrong MFA code is rejected cleanly
+      const badMfa = await runExpressChain([adminAuthController.verifyAdminResetMfa], {
+        body: { mfaStageToken: step2Otp.body.mfaStageToken, code: '000000' }
+      });
+      assert.equal(badMfa.statusCode, 401);
+
+      // 7. Valid TOTP unlocks single-use resetToken
+      const validTotp = computeTotpCode(totpSecret, Math.floor(Date.now() / 1000 / 30));
+      const step2Mfa = await runExpressChain([adminAuthController.verifyAdminResetMfa], {
+        body: { mfaStageToken: step2Otp.body.mfaStageToken, code: validTotp }
+      });
+      assert.equal(step2Mfa.statusCode, 200);
+      assert.ok(step2Mfa.body.resetToken);
+
+      // 8. Reset password -> updates password cleanly, revokes old sessions, preserves role/MFA/resumes
+      const step3Reset = await runExpressChain([adminAuthController.resetAdminPassword], {
+        body: {
+          challengeId: step2Mfa.body.challengeId,
+          resetToken: step2Mfa.body.resetToken,
+          password: 'RecoveredAdmin@2026!',
+          confirmPassword: 'RecoveredAdmin@2026!'
+        }
+      });
+      assert.equal(step3Reset.statusCode, 200);
+      assert.equal(step3Reset.body.message, 'Password reset successfully.');
+      assert.equal(sentPasswordNotices.length, 1);
+
+      // Cannot reuse single-use resetToken
+      const replayReset = await runExpressChain([adminAuthController.resetAdminPassword], {
+        body: {
+          challengeId: step2Mfa.body.challengeId,
+          resetToken: step2Mfa.body.resetToken,
+          password: 'AnotherPass@2026!',
+          confirmPassword: 'AnotherPass@2026!'
+        }
+      });
+      assert.equal(replayReset.statusCode, 400);
+
+      // Old JWT is rejected; old password is rejected; new password + MFA still required
+      const oldSessionCheck = await runExpressChain([authenticateUser, checkAccountStatus, authorizeAdmin, adminController.getDashboard], {
+        headers: { authorization: `Bearer ${oldAdminJwt}` }
+      });
+      assert.equal(oldSessionCheck.statusCode, 401);
+
+      const oldPassLogin = await runExpressChain([adminAuthController.adminLogin], {
+        body: { identifier: adminUser.email, password: 'StrongPass@123' }
+      });
+      assert.equal(oldPassLogin.statusCode, 401);
+
+      const newPassLogin = await runExpressChain([adminAuthController.adminLogin], {
+        body: { identifier: adminUser.email, password: 'RecoveredAdmin@2026!' }
+      });
+      assert.equal(newPassLogin.statusCode, 200);
+      assert.equal(newPassLogin.body.mfaRequired, true);
+      assert.equal(newPassLogin.body.mfaSetupRequired, false);
+
+      const preservedUser = await User.findById(adminUser._id).select('+mfaSecretEncrypted').lean();
+      assert.equal(preservedUser.role, 'admin');
+      assert.equal(preservedUser.mfaEnabled, true);
+      assert.ok(preservedUser.mfaSecretEncrypted);
+      assert.equal(await Resume.countDocuments({ user: adminUser._id }), 1);
+    } finally {
+      emailService.sendOtpEmail = origSendOtp;
+      emailService.sendPasswordChangedEmail = origSendNotice;
+    }
   });
 });

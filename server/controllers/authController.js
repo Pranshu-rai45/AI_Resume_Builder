@@ -498,6 +498,7 @@ const forgotPassword = async (req, res, next) => {
 
     const isEligible = Boolean(
       user &&
+      user.role !== 'admin' &&
       user.isActive &&
       user.accountStatus !== 'suspended' &&
       user.accountStatus !== 'pending' &&

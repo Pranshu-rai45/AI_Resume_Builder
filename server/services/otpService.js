@@ -16,6 +16,7 @@ const PURPOSE_LABELS = {
   REGISTER_EMAIL: 'email registration',
   REGISTER_PHONE: 'mobile registration',
   RESET_PASSWORD: 'password reset',
+  ADMIN_RESET_PASSWORD: 'administrator password reset',
   CHANGE_EMAIL: 'email update',
   CHANGE_PHONE: 'mobile update',
   ADMIN_VERIFY_EMAIL: 'administrator email verification'
@@ -250,7 +251,7 @@ const verifyChallenge = async ({ challengeId, otp, expectedPurpose }) => {
 
   const verifiedNow = new Date();
 
-  if (expectedPurpose === 'RESET_PASSWORD') {
+  if (expectedPurpose === 'RESET_PASSWORD' || expectedPurpose === 'ADMIN_RESET_PASSWORD') {
     const { token: resetToken, digest: resetTokenDigest } = generateSingleUseToken();
     const resetExpiresAt = new Date(verifiedNow.getTime() + 10 * 60 * 1000);
 
@@ -293,7 +294,7 @@ const verifyChallenge = async ({ challengeId, otp, expectedPurpose }) => {
 /**
  * Atomically consume a short-lived single-use password reset token.
  */
-const consumeResetToken = async ({ challengeId, resetToken }) => {
+const consumeResetToken = async ({ challengeId, resetToken, expectedPurpose = 'RESET_PASSWORD' }) => {
   if (!challengeId || !resetToken) {
     throw createAppError('Reset token and verification reference are required.', 400);
   }
@@ -304,7 +305,7 @@ const consumeResetToken = async ({ challengeId, resetToken }) => {
   const consumed = await VerificationChallenge.findOneAndUpdate(
     {
       challengeId,
-      purpose: 'RESET_PASSWORD',
+      purpose: expectedPurpose,
       resetTokenDigest: digest,
       verifiedAt: { $ne: null },
       consumedAt: null,

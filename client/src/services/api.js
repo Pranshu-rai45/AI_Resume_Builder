@@ -31,7 +31,7 @@ api.interceptors.response.use(
 
     if (status === 401) {
       localStorage.removeItem('token');
-      const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/admin/login'];
+      const authPages = ['/login', '/register', '/forgot-password', '/reset-password', '/admin/login', '/admin/forgot-password', '/admin/verify-otp', '/admin/reset-password'];
       const isAuthPage = authPages.some((p) => window.location.pathname.startsWith(p));
       if (!isAuthPage) {
         window.location.href = window.location.pathname.startsWith('/admin') ? '/admin/login' : '/login';
