@@ -255,6 +255,16 @@ const Login = () => {
                   </Link>
                 </p>
               </div>
+
+              <div className="mt-3 pt-3 border-t border-[var(--color-border)] flex justify-center">
+                <Link
+                  to="/admin/login"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#C6A15B] text-xs font-semibold text-[#6B172B] dark:text-[#DFC690] hover:bg-[#C6A15B]/15 transition-colors"
+                >
+                  <ShieldCheck size={14} className="text-[#C6A15B]" />
+                  Admin Login
+                </Link>
+              </div>
             </>
           )}
 

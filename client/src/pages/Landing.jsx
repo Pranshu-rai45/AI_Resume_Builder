@@ -533,9 +533,18 @@ const Landing = () => {
               </div>
             ))}
           </div>
-          <div className="border-t border-[#49383D] pt-6 flex flex-col md:flex-row items-center justify-between gap-3">
+          <div className="border-t border-[#49383D] pt-6 flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-[#C9BAB2] text-sm">© 2026 ResumeAI. All rights reserved.</p>
-            <p className="text-[#C9BAB2] text-sm">Built with ❤️ using React, Node.js & Google Gemini AI</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <p className="text-[#C9BAB2] text-sm">Built with ❤️ using React, Node.js &amp; Google Gemini AI</p>
+              <Link
+                to="/admin/login"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#6B172B] hover:bg-[#521020] text-[#F8F3EB] border border-[#C6A15B]/60 text-xs font-semibold transition-all shadow-sm"
+              >
+                <Shield size={13} className="text-[#DFC690]" />
+                Admin Login
+              </Link>
+            </div>
           </div>
         </div>
       </footer>
