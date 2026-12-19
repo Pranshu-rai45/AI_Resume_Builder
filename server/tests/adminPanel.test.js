@@ -37,6 +37,7 @@ const feedbackController = require('../controllers/feedbackController');
 const platformController = require('../controllers/platformController');
 const errorHandler = require('../middleware/errorHandler');
 const { provisionOwnerAdmin } = require('../scripts/createAdmin');
+const { resetAdminPassword } = require('../scripts/resetAdminPassword');
 
 const runExpressChain = async (middlewaresAndHandler, { body = {}, params = {}, query = {}, headers = {}, ip = '127.0.0.1' } = {}) => {
   const req = { body, params, query, headers, cookies: {}, ip, path: '/' };
@@ -534,5 +535,92 @@ describe('Admin Panel RBAC, MFA, Analytics, Settings & Security Suite', () => {
     // 5. Audit log recorded promotion
     const promotionLogs = await AdminAuditLog.countDocuments({ actionType: 'ADMIN_PROMOTED' });
     assert.equal(promotionLogs, 2);
+  });
+
+  it('resets existing admin password via resetAdminPassword script without double-hashing, creating, promoting, or wiping MFA/resumes', async () => {
+    const { normalUser, adminUser } = await createTestUsers();
+
+    // 1. Missing account -> rejects without creating user
+    await assert.rejects(
+      () => resetAdminPassword({
+        rawEmail: 'missing@resumeai.app',
+        promptFn: async () => 'RESET-ADMIN-PASSWORD',
+        hiddenPromptFn: async () => 'NewStrong@2026'
+      }),
+      /No account found/
+    );
+    assert.equal(await User.findOne({ email: 'missing@resumeai.app' }), null);
+
+    // 2. Non-admin account -> rejects without promoting to admin
+    await assert.rejects(
+      () => resetAdminPassword({
+        rawEmail: normalUser.email,
+        promptFn: async () => 'RESET-ADMIN-PASSWORD',
+        hiddenPromptFn: async () => 'NewStrong@2026'
+      }),
+      /exists with role "user"/
+    );
+    const unchangedUser = await User.findById(normalUser._id).lean();
+    assert.equal(unchangedUser.role, 'user');
+
+    // 3. Existing admin with MFA & resumes: rejects weak password first, preserves everything
+    await User.updateOne(
+      { _id: adminUser._id },
+      {
+        $set: {
+          mfaEnabled: true,
+          mfaSecretEncrypted: 'encrypted-secret-keep',
+          mfaRecoveryCodeHashes: ['hash-keep-1']
+        }
+      }
+    );
+    await Resume.create({ user: adminUser._id, title: 'Admin Resume Keep', template: 'latex' });
+    const oldAdminJwt = generateAccessToken(adminUser._id, adminUser.tokenVersion ?? 0, { mfaVerified: true });
+
+    await assert.rejects(
+      () => resetAdminPassword({
+        rawEmail: adminUser.email,
+        promptFn: async () => 'RESET-ADMIN-PASSWORD',
+        hiddenPromptFn: async () => 'weak'
+      }),
+      /at least 8 characters/
+    );
+
+    // 4. Valid strong password resets hash once, invalidates prior JWT, preserves MFA & resumes
+    const hiddenInputs = ['NewOwnerPass@2026', 'NewOwnerPass@2026'];
+    const result = await resetAdminPassword({
+      rawEmail: adminUser.email,
+      promptFn: async () => 'RESET-ADMIN-PASSWORD',
+      hiddenPromptFn: async () => hiddenInputs.shift()
+    });
+    assert.equal(result.status, 'reset');
+    assert.equal(result.mfaEnabled, true);
+
+    const updatedAdmin = await User.findById(adminUser._id).select('+password +mfaSecretEncrypted +mfaRecoveryCodeHashes');
+    assert.equal(await updatedAdmin.comparePassword('NewOwnerPass@2026'), true);
+    assert.equal(await updatedAdmin.comparePassword('StrongPass@123'), false);
+    assert.equal(updatedAdmin.tokenVersion, 1);
+    assert.equal(updatedAdmin.mfaEnabled, true);
+    assert.equal(updatedAdmin.mfaSecretEncrypted, 'encrypted-secret-keep');
+    assert.deepEqual(updatedAdmin.mfaRecoveryCodeHashes, ['hash-keep-1']);
+    assert.equal(await Resume.countDocuments({ user: adminUser._id }), 1);
+
+    // Old JWT is rejected immediately
+    const oldJwtRes = await runExpressChain([authenticateUser, checkAccountStatus, authorizeAdmin, adminController.getDashboard], {
+      headers: { authorization: `Bearer ${oldAdminJwt}` }
+    });
+    assert.equal(oldJwtRes.statusCode, 401);
+
+    // Admin login accepts the new password and preserves mfaRequired (no MFA reset)
+    const loginRes = await runExpressChain([adminAuthController.adminLogin], {
+      body: { identifier: adminUser.email, password: 'NewOwnerPass@2026' }
+    });
+    assert.equal(loginRes.statusCode, 200);
+    assert.equal(loginRes.body.mfaRequired, true);
+    assert.equal(loginRes.body.mfaSetupRequired, false);
+
+    // Audit log written
+    const audit = await AdminAuditLog.findOne({ actionType: 'ADMIN_PASSWORD_RESET_CLI' }).lean();
+    assert.ok(audit);
   });
 });
